@@ -12,7 +12,7 @@ static void TexUseShader(GLuint s, const std::string& src) {
     g_fsBits[s] = (uint8_t)((PbrDefine(src, "SKIN", 1) || src.find("boneMats") != std::string::npos ? TU_SKIN : 0) | (PbrDefine(src, "AREF", 1) ? TU_AREF : 0) | (PbrDefine(src, "LIT", 1) ? TU_LIT : 0));
 }
 static void TexUseDraw(GLsizei n) {
-    if (!g_texUseLog || (g_frame & 15) || g_curFBO != 0 || g_fxDoneFrame == g_frame /* menus and HUD */ || !g_curProg || g_curProg >= 8192) return;
+    if (!g_texUseLog || (g_frame & 15) || g_curFBO != 0 || g_fxDoneFrame == g_frame /* menus and HUD */ || !g_curProg || g_curProg >= 8192 || !LoadGX()) return;   // LoadGX: the menu draws before any effect has loaded the GL entry points
     auto nm = g_texNameById.find(g_bound2D[g_progDiffUnit[g_curProg] & 31]); if (nm == g_texNameById.end()) return;
     uint8_t bits = 0; auto ps = g_progShaders.find(g_curProg);
     if (ps != g_progShaders.end()) for (GLuint s : ps->second) { auto b = g_fsBits.find(s); if (b != g_fsBits.end()) bits |= b->second; }

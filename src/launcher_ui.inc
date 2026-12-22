@@ -101,7 +101,7 @@ static int GameDetailIsHigh(void) { wchar_t path[MAX_PATH]; GameSettingsPath(pat
 
 // ------------------------------------------------------------ clash guard (issue #13)
 // tyrender.ini is the single source of truth. The game's own settings.ini has SSAO and MSAA switches of its own that duplicate
-// what tyrender does (the DLL's AO, its Edge smoothing). This only warns, in the status line; nothing is rewritten.
+// what tyrender does (the DLL's AO, its Edge smoothing). This warns in the status line; the button next to it (GameClashFix) turns them off when pressed.
 // Rules mirror CheckGameSettingsClash in tyrender.cpp (which logs the same warning). Config tyrender.ini [clash] Check=0 turns it off.
 static int GameDisplayValue(const char* key, char* val, int vn) {   // [Display] key of the game's settings.ini; 0 = not found
     wchar_t path[MAX_PATH]; GameSettingsPath(path); FILE* f = _wfopen(path, L"rb"); if (!f) return 0;
@@ -117,6 +117,27 @@ static int GameDisplayValue(const char* key, char* val, int vn) {   // [Display]
     }
     return found;
 }
+// Turns both off in the game's settings.ini, only when the button is pressed. Every other byte of the file stays as it is; the first original is kept as .tyhd_backup.
+static int GameClashFix(void) {
+    wchar_t path[MAX_PATH], bak[MAX_PATH + 16]; GameSettingsPath(path); FILE* f = _wfopen(path, L"rb"); if (!f) return 0;
+    static char b[16384], o[17000]; size_t n = fread(b, 1, sizeof b, f), w = 0; fclose(f); if (n >= sizeof b) return 0;   // larger than expected: leave it alone
+    swprintf(bak, MAX_PATH + 16, L"%ls.tyhd_backup", path); if (GetFileAttributesW(bak) == INVALID_FILE_ATTRIBUTES && !CopyFileW(path, bak, TRUE)) return 0;
+    int in = 0, hits = 0;
+    for (size_t p = 0; p < n; ) {
+        size_t e = p; while (e < n && b[e] != '\n') e++;
+        size_t t = e; if (t > p && b[t - 1] == '\r') t--;          // text ends before the line break
+        char line[256], k[64] = ""; size_t L = t - p; if (L > 255) L = 255; memcpy(line, b + p, L); line[L] = 0;
+        char* q = line; while (*q == ' ' || *q == '\t') q++;
+        const char* nv = NULL;
+        if (*q == '[') in = !_strnicmp(q, "[Display]", 9);
+        else if (in && strchr(q, '=') && sscanf(q, " %63[^= ]", k) == 1) nv = !_stricmp(k, "SSAO") ? "false" : !_stricmp(k, "MSAA") ? "off" : NULL;
+        if (nv && hits < 8) { hits++; w += (size_t)snprintf(o + w, 128, "%s = %s", k, nv); } else { memcpy(o + w, b + p, t - p); w += t - p; }
+        if (e < n) e++;
+        memcpy(o + w, b + t, e - t); w += e - t; p = e;
+    }
+    if (!hits || !(f = _wfopen(path, L"wb"))) return 0;
+    size_t done = fwrite(o, 1, w, f); fclose(f); return done == w;
+}
 // Warning text for the status line; empty when the game and tyrender agree or the check is off.
 static void GameClashText(wchar_t* out, int n) {
     out[0] = 0; if (!GetPrivateProfileIntW(L"clash", L"Check", 1, g_ini)) return;
@@ -125,14 +146,14 @@ static void GameClashText(wchar_t* out, int n) {
     int msaa = GameDisplayValue("MSAA", v, sizeof v) && atoi(v) >= 2;   // "off", "2x", "4x", "8x"
     int aa = R(L"post", L"AA", 2);                                      // tyrender Edge smoothing: 0 off, 1 FXAA, 2 TAA, 3 TAA + FXAA
     if (!ssao && !(msaa && aa != 0)) return;
-    swprintf(out, n, L"In the game's own display options, turn off %ls%ls%ls: this mod already does it.",
+    swprintf(out, n, L"The game's own %ls%ls%ls can halve the frame rate, and this mod already does that job.",
         ssao ? L"SSAO" : L"", (ssao && msaa && aa) ? L" and " : L"", (msaa && aa) ? L"MSAA" : L"");
 }
 
 // ------------------------------------------------------------ window
-enum { ID_P0 = 100, ID_AO = 110, ID_ATMOS, ID_TESS, ID_TESSALL, ID_POST, ID_GI, ID_AA, ID_SHADOW, ID_DETAIL, ID_PLAY = 130, ID_STOCK, ID_STEAM, ID_ADV, ID_RESET, ID_MORE, ID_TAB = 136, ID_REPORT = 137, ID_EMIT = 138, ID_SL0 = 300 };
+enum { ID_P0 = 100, ID_AO = 110, ID_ATMOS, ID_TESS, ID_TESSALL, ID_POST, ID_GI, ID_AA, ID_SHADOW, ID_DETAIL, ID_PLAY = 130, ID_STOCK, ID_STEAM, ID_ADV, ID_RESET, ID_MORE, ID_TAB = 136, ID_REPORT = 137, ID_EMIT = 138, ID_CLASHFIX = 139, ID_SL0 = 300 };
 enum { TG_AO, TG_GI, TG_ATM, TG_TESS, TG_TESSALL, TG_POST, TG_AA, TG_SHADOW, TG_DETAIL, TG_EMIT, TG_N };
-static HWND g_hw, h_preset[NPRESET], h_presetNote, h_ao, h_atmos, h_tess, h_tessAll, h_post, h_gi, h_emit, h_aa, h_shadow, h_detail, h_status, h_overall, h_dText;
+static HWND g_hw, h_preset[NPRESET], h_presetNote, h_ao, h_atmos, h_tess, h_tessAll, h_post, h_gi, h_emit, h_aa, h_shadow, h_detail, h_status, h_fix, h_overall, h_dText;
 static Settings g_s; static int g_updating, g_presetSel = -1, g_expanded;
 static HWND h_aaLab, h_shLab; static HWND g_tagH[TG_N]; static int g_tagLv[TG_N], g_slLv[64], g_overallLv;
 static HFONT g_font, g_fontB, g_fontBig;
@@ -169,6 +190,8 @@ static void UpdateStatus(const wchar_t* extra) {
     swprintf(m, 400, L"%ls%ls", GameRunning() ? L"Game running, changes apply live. " : L"",
         extra ? extra : clash[0] ? clash : L"Ready.");
     SetWindowTextW(h_status, m);
+    int show = clash[0] && !extra && !GameRunning();   // a running game writes its settings.ini back when it closes
+    if (!!(GetWindowLongW(h_fix, GWL_STYLE) & WS_VISIBLE) != show) ShowWindow(h_fix, show ? SW_SHOW : SW_HIDE);
 }
 static void SliderText(int i) {
     int pos = (int)SendMessageW(g_sl[i].bar, TBM_GETPOS, 0, 0); float v = g_sl[i].mn + (g_sl[i].mx - g_sl[i].mn) * pos / 100.0f;
@@ -221,7 +244,7 @@ static void RefreshCosts(void) {
     // what each option WOULD cost if it were on (so the tag is useful before ticking the box)
     Settings t = g_s; float c[C_N]; t.ao = t.gi = t.atmos = t.tess = t.post = 1; t.contact = 0; t.tessAll = 0; CostEstimate(&t, c);
     g_tagLv[TG_AO] = Lvl(c[C_AO]); g_tagLv[TG_GI] = Lvl(c[C_GI]); g_tagLv[TG_ATM] = Lvl(c[C_ATM]); g_tagLv[TG_TESS] = Lvl(c[C_TESS]); g_tagLv[TG_POST] = Lvl(0.3f * g_pixScale);
-    g_tagLv[TG_SHADOW] = Lvl(c[C_SHADOW]); g_tagLv[TG_AA] = Lvl(g_s.aa == 0 ? 0.0f : g_s.aa == 1 ? 0.5f * g_pixScale : 0.8f * g_pixScale); g_tagLv[TG_DETAIL] = g_tagLv[TG_EMIT] = 1;
+    g_tagLv[TG_SHADOW] = Lvl(c[C_SHADOW]); g_tagLv[TG_AA] = Lvl(g_s.aa == 0 ? 0.0f : g_s.aa == 1 ? 0.5f * g_pixScale : 0.8f * g_pixScale); g_tagLv[TG_DETAIL] = 1; g_tagLv[TG_EMIT] = 3;   // portal light: 4 to 5 ms measured at 2560x1440 (RX 7600 XT)
     t.tessAll = 1; CostEstimate(&t, c); g_tagLv[TG_TESSALL] = Lvl(c[C_TESS]);
     for (int i = 0; i < NSL; i++) g_slLv[i] = 0;
     { int pos = (int)SendMessageW(g_sl[SL_CONTACT].bar, TBM_GETPOS, 0, 0); g_slLv[SL_CONTACT] = pos > 0 ? Lvl(1.6f * g_pixScale) : 0; }
@@ -263,7 +286,7 @@ static void ApplyLayout(void) {
     MoveWindow(h_stock, exp ? 224 : 250, exp ? 430 : 120, exp ? 170 : 214, exp ? 36 : 46, TRUE);
     MoveWindow(h_more, exp ? 402 : 16, exp ? 430 : 176, exp ? 182 : 226, exp ? 36 : 30, TRUE);
     SetWindowTextW(h_more, exp ? L"Fewer settings" : L"More settings");
-    MoveWindow(h_status, 16, exp ? 474 : 214, exp ? 568 : 448, 34, TRUE);
+    MoveWindow(h_status, 16, exp ? 474 : 214, exp ? 448 : 328, 34, TRUE); MoveWindow(h_fix, exp ? 474 : 354, exp ? 474 : 214, 110, 28, TRUE);
     for (int p = 0; p < PG_N; p++) for (int k = 0; k < g_np[p]; k++)
         ShowWindow(g_page[p][k], (p == PG_EXP ? exp : exp && p == g_tab) ? SW_SHOW : SW_HIDE);
     ShowWindow(h_tab, exp ? SW_SHOW : SW_HIDE);
@@ -395,7 +418,9 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         AddDesc(h_play, L"Starts the game with the new graphics. Press F10 in the game for live settings.");
         h_stock = Ctl(L"BUTTON", L"Play original", WS_TABSTOP, 250, 120, 214, 46, ID_STOCK); AddDesc(h_stock, L"Starts the unmodified game.");
         h_more = Ctl(L"BUTTON", L"More settings", WS_TABSTOP, 16, 176, 226, 30, ID_MORE);
-        h_status = Ctl(L"STATIC", L"", 0, 16, 214, 448, 34, 0);   // 2 lines: the clash warning can be long
+        h_status = Ctl(L"STATIC", L"", 0, 16, 214, 328, 34, 0);   // 2 lines: the clash warning can be long
+        h_fix = Ctl(L"BUTTON", L"Turn them off", WS_TABSTOP, 354, 214, 110, 28, ID_CLASHFIX); ShowWindow(h_fix, SW_HIDE);
+        AddDesc(h_fix, L"Changes MSAA and SSAO in the game's settings.ini. A backup is kept next to it.");
         // ---- expanded view only: tabs and one line of help
         g_pg = PG_EXP;
         h_tab = CreateWindowW(WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 76, 580, 312, g_hw, (HMENU)(INT_PTR)ID_TAB, NULL, NULL);
@@ -468,6 +493,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         else if ((id >= ID_AO && id <= ID_SHADOW) && !g_updating && (code == BN_CLICKED || code == CBN_SELCHANGE)) { SaveAll(); ShowDesc((HWND)lp); }
         else if (id == ID_EMIT && code == BN_CLICKED) { W(L"emit", L"Enable", (int)SendMessageW(h_emit, BM_GETCHECK, 0, 0)); if (GameRunning()) LiveReload(); }
+        else if (id == ID_CLASHFIX) UpdateStatus(GameClashFix() ? L"Turned off. It applies the next time the game starts." : L"Could not change the game's settings.ini.");
         else if (id == ID_DETAIL && code == BN_CLICKED) SetGameDetail((int)SendMessageW(h_detail, BM_GETCHECK, 0, 0));
         else if (id == ID_PLAY) { SaveAll(); int ok = EnsurePatched(); (void)ok; StartGame(1); UpdateStatus(L"Started. Changes here apply live."); }
         else if (id == ID_STOCK) { SaveAll(); StartGame(0); }

@@ -22,6 +22,7 @@ Fixed
 - Changing settings in a running game now reaches every shader (shadow strength and light did not); `[shadows] MapScale` is only read at start; `snap.req` names are cleaned, and it includes the F10 panel when that is open. With portal light on, the log names every texture that throws light.
 
 Added
+- **Launcher: "Turn them off"** next to the warning about the game's own MSAA and SSAO. Measured on the owner's PC (2560x1440, RX 7600 XT): 31.3 ms per frame with both on, 16.7 ms with both off, all mod effects on. Only pressed by the player; the first original settings.ini is kept.
 - **Textures sorted by the game's own drawing**: textures missing from the list light their surroundings when the game draws them additively (`[emit] AutoUntagged=1`, only with portal light on). `[tex] UseLog=1` writes `tyrender\texture_use.csv`: how the game draws every texture next to its tags. Off by default.
 
 Changed
