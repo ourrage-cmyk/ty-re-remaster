@@ -35,13 +35,13 @@ Items marked (suspected) are readings of the code, not observed failures.
 | Id | Item | Method | Detail in |
 |---|---|---|---|
 | B1 (N-24, NI-O1, P12-14) | F10 overlay in a level (#12, #79, #102); arrow input reaching the game; focus-free toggle | Autoplaytest "Overlay check" | [09-overlay](how-it-works/09-overlay-input-and-hotkeys.md), [tester-guide](guides/tester-guide.md) |
-| B2 | Reload clears every `tyEmit` location (suspected defect) | Enable emit, reload, look for emitter light | [emitter-light](shaders/emitter-light.md) |
+| B2 | Reload clears every `tyEmit` location (suspected defect) **Fixed: the location table survives a reload.** | Enable emit, reload, look for emitter light | [emitter-light](shaders/emitter-light.md) |
 | B3 | Emitter white band still present? | `docs/EMIT_PORTAL_TEST_PLAN.md` | [emitter-light](shaders/emitter-light.md), [04-frame-anatomy](how-it-works/04-frame-anatomy-and-pass-order.md) |
-| B4 | Late-fog boost may outlive its draw on the tessellation early return; late boosts in the F11 off frame | Enable `[fog] Water`/`LateBoost`, compare frames | [04-frame-anatomy](how-it-works/04-frame-anatomy-and-pass-order.md), [atmosphere-fog](shaders/atmosphere-fog.md) |
+| B4 | Late-fog boost may outlive its draw on the tessellation early return; late boosts in the F11 off frame **Fixed: the boost starts after the early return; replaced by `[fog] LateVolume`.** | Enable `[fog] Water`/`LateBoost`, compare frames | [04-frame-anatomy](how-it-works/04-frame-anatomy-and-pass-order.md), [atmosphere-fog](shaders/atmosphere-fog.md) |
 | B5 | Vertex and fragment PBR rewrites can disagree and fail to link | Count link failures in the log | [pbr-surface-detail](shaders/pbr-surface-detail.md), [05-rewriting](how-it-works/05-shader-source-rewriting.md) |
 | B6 | Every transparent texture gets `waterTag=1` (sky Fresnel skip side effect) | Look at transparent props near sky | [material-model](concepts/material-model.md) |
 | B7 | Tag-name comparison: generator case-insensitive, runtime exact | Compare tag results for mixed-case names | [07-texture-names](how-it-works/07-texture-names-and-tags.md) |
-| B8 | `snap.req` name is not sanitised; crash line `stage=` always `init`; no `PERF` log line exists | Read code, try an invalid name | [hotkeys-and-files](reference/hotkeys-and-files.md), [log-and-error-messages](reference/log-and-error-messages.md) |
+| B8 | `snap.req` name is not sanitised; crash line `stage=` always `init`; no `PERF` log line exists **`snap.req` name fixed; the rest is open.** | Read code, try an invalid name | [hotkeys-and-files](reference/hotkeys-and-files.md), [log-and-error-messages](reference/log-and-error-messages.md) |
 | B9 | `[gpu]` cadence counts samples, not frames | Compare `[frame]` and `[gpu]` lines | [10-logging](how-it-works/10-logging-timers-and-session-report.md) |
 | B10 | Session report copies the full `settings.ini`; privacy claim in the launcher and report header may be too strong (NI-R1) | Inspect real reports | [session-report](guides/session-report.md), [legal-and-licensing](decisions/legal-and-licensing.md) |
 | B11 | Uninstaller leaves some files and `settings.ini.tyhd_backup`, yet says the game is back to original | Install, uninstall, diff the folder | [installer-and-uninstaller](reference/installer-and-uninstaller.md) |

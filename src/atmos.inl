@@ -16,7 +16,7 @@ in vec2 uv; out vec4 o;
 uniform sampler2DShadow u_sh1; uniform sampler2DShadow u_sh2; uniform mat4 u_shVP1; uniform mat4 u_shVP2; uniform int u_haveSh;
 uniform sampler2D u_color;
 uniform vec3 u_cam; uniform vec3 u_sunDir; uniform vec3 u_sunCol; uniform vec3 u_ambCol;
-uniform float u_density; uniform float u_falloff; uniform int u_steps; uniform float u_maxDist; uniform float u_g; uniform float u_frameNoise; uniform int u_debug;
+uniform float u_density; uniform float u_falloff; uniform float u_downMax; uniform int u_steps; uniform float u_maxDist; uniform float u_g; uniform float u_frameNoise; uniform int u_debug;
 uniform int u_mode; uniform sampler2D u_low; uniform vec2 u_halfSize;   // u_mode: 0 full-res, 1 half-res march (scat,T), 2 full-res composite
 uniform sampler3D u_vol; uniform float u_volA; uniform float u_volN; uniform float u_desat; uniform float u_lift; uniform vec3 u_haze; uniform float u_skyHaze; uniform float u_skyH; uniform float u_fogSat; uniform sampler2D u_wmask; uniform float u_waterFog; uniform float u_wsoft; uniform float u_hueLock; uniform float u_skyFog;
 uniform sampler2D u_skyTex; uniform float u_hazeSky, u_ambScale; uniform float u_blurStart, u_blurRange, u_blurPx; uniform vec2 u_rcp;
@@ -143,7 +143,7 @@ void main() {
   for (int i = 0; i < u_steps; i++) {
     float t = (float(i) + jitter) * stepLen;
     vec3 X = u_cam + V * t;
-    float dens = u_density * exp(-max(X.y - u_cam.y, -2000.0) * u_falloff);
+    float dens = u_density * min(exp(-(X.y - u_cam.y) * u_falloff), u_downMax);
     float sliceT = exp(-dens * stepLen);
     float vis = mix(1.0, SunVis(X), u_shaftContrast);          // < 1: softer shafts, no hard lines through the fog
     vec3 Lin = u_sunCol * (vis * phase) + u_ambCol * iso;
@@ -162,7 +162,7 @@ layout(local_size_x = 1, local_size_y = 1, local_size_z = 64) in;
 layout(rgba16f, binding = 0) writeonly uniform image3D u_out;
 uniform sampler2DShadow u_sh1; uniform sampler2DShadow u_sh2; uniform mat4 u_shVP1; uniform mat4 u_shVP2; uniform int u_haveSh;
 uniform mat4 u_invVP; uniform vec3 u_cam; uniform vec3 u_sunDir; uniform vec3 u_sunCol; uniform vec3 u_ambCol;
-uniform float u_density; uniform float u_falloff; uniform float u_maxDist; uniform float u_g; uniform float u_shaftContrast; uniform float u_volA; uniform vec2 u_vsize;
+uniform float u_density; uniform float u_falloff; uniform float u_downMax; uniform float u_maxDist; uniform float u_g; uniform float u_shaftContrast; uniform float u_volA; uniform vec2 u_vsize;
 uniform sampler2D u_skyTex; uniform float u_hazeSky, u_ambScale;
 uniform float u_lodS; uniform float u_lodE; uniform float u_lodMin;   // [lod] fog ramp in camera distance (parked when off: 2 samples per slice)
 shared vec4 sh[64]; shared vec4 res[64];
@@ -200,7 +200,7 @@ void main() {
     if (i >= nS) break;
     float t = mix(d0, d1, 0.5 * float(2 * i + 1) / float(nS));
     vec3 X = u_cam + dir * t;
-    dens += wgt * u_density * exp(-max(X.y - u_cam.y, -2000.0) * u_falloff);
+    dens += wgt * u_density * min(exp(-(X.y - u_cam.y) * u_falloff), u_downMax);
     float vis = mix(1.0, SunVis(X), u_shaftContrast);
     Lacc += wgt * (u_sunCol * (vis * phase) + ambDyn * (1.0 / 12.566));
   }
@@ -246,7 +246,8 @@ typedef void(WINAPI* glDeleteTextures_t)(GLsizei, const GLuint*);
 typedef GLenum(WINAPI* glGetError_t)();
 static struct { bool tried, ok, failed; GLuint prog, tex; int fw, fh; glDispatchCompute_t Dispatch; glBindImageTexture_t BindImage; glMemoryBarrier_t Barrier; glTexImage3D_t TexImage3D; glDeleteTextures_t DelTex; glGetError_t GetErr; } vol;
 static int g_atFroxel = 1, g_atFroxelPx = 12;
-static float g_atSkyH = 0.45f, g_atHazeHue = 0.15f, g_atFogSat = 0.5f, g_atIntensity = 2.5f, g_atDesat = 0.7f, g_atLift = 0.35f, g_atSkyHaze = 0.8f, g_atWaterFog = 1.0f;
+static float g_atSkyH = 0.45f, g_atHazeHue = 0.15f, g_atFogSat = 0.5f, g_atIntensity = 2.5f, g_atDesat = 0.7f, g_atLift = 0.35f, g_atSkyHaze = 0.8f, g_atWaterFog = 0.0f;   // g_atWaterFog: see LoadAtmosConfig
+static float g_atDownMax = 3.0f;   // [atmos] DownDensity: the haze gets denser below the camera; this caps how much (it was exp(3) = 20x, a wall of fog when looking down from a bridge)
 static float g_fogWaterSoft = 0.0f;   // [fog] WaterMaskSoft (default 0 = hard GI-mask cut, 1 = 3x3 averaged smoothstep edge)
 static float g_atSkyFog = 0.45f;   // [atmos] SkyFogDist (fraction of MaxDist, default 0.45; 0.12 = the old fixed sky slab, restore with the key)
 static float g_atHueLock = 1.0f;   // [atmos] HueLock (#3): 1 = froxel in-scatter keeps its brightness but takes the haze hue, so the sun-facing glow no longer tints the fog as the camera turns
@@ -294,7 +295,7 @@ static void LoadAtmosConfig() {
     F("Density", "0.000015", g_atDensity) F("HeightFalloff", "0.0015", g_atFalloff) F("MaxDist", "40000", g_atMaxDist)
     F("SunIntensity", "1.4", g_atSunInt) F("Anisotropy", "0.6", g_atG) F("AmbientScale", "1.0", g_atAmb)
     F("ContactShadows", "0.35", g_atContact) F("ContactLength", "25", g_atContactLen) F("ContactThickness", "6", g_atContactThick) F("FogAmount", "0.8", g_atFogMul)
-    F("ShaftContrast", "0.5", g_atShaftContrast) F("Intensity", "2.5", g_atIntensity) F("Desaturation", "0.7", g_atDesat) F("HazeLift", "0.35", g_atLift) F("SkyHaze", "0.8", g_atSkyHaze) F("SkyHazeHeight", "0.45", g_atSkyH) F("FogSaturation", "0.5", g_atFogSat) F("WaterFog", "1.0", g_atWaterFog) F("HueLock", "1.0", g_atHueLock) F("SkyFogDist", "0.45", g_atSkyFog) F("HazeHue", "0.15", g_atHazeHue) F("HazeSky", "0.0", g_atHazeSky) F("DepthBlur", "0", g_atBlurPx) F("BlurStart", "4000", g_atBlurStart) F("BlurRange", "12000", g_atBlurRange)
+    F("ShaftContrast", "0.5", g_atShaftContrast) F("Intensity", "2.5", g_atIntensity) F("Desaturation", "0.7", g_atDesat) F("HazeLift", "0.35", g_atLift) F("SkyHaze", "0.8", g_atSkyHaze) F("SkyHazeHeight", "0.45", g_atSkyH) F("FogSaturation", "0.5", g_atFogSat) F("DownDensity", "3.0", g_atDownMax) F("WaterFog", "0.0", g_atWaterFog) F("HueLock", "1.0", g_atHueLock) F("SkyFogDist", "0.45", g_atSkyFog) F("HazeHue", "0.15", g_atHazeHue) F("HazeSky", "0.0", g_atHazeSky) F("DepthBlur", "0", g_atBlurPx) F("BlurStart", "4000", g_atBlurStart) F("BlurRange", "12000", g_atBlurRange)
     g_atContactStable = GetPrivateProfileIntA("atmos", "ContactStable", 1, ini);
     g_fogSeeThruDepth = GetPrivateProfileIntA("fog", "SeeThruDepth", 0, ini); g_fogLateEmit = GetPrivateProfileIntA("fog", "LateEmitters", 0, ini);
     { char wb[32]; GetPrivateProfileStringA("fog", "WaterBoost", "1.0", wb, sizeof wb, ini); g_fogWaterBoost = (float)atof(wb); }   // 1 = off (water keeps LateBoost)
@@ -337,8 +338,9 @@ static void FogDiagLate(const char* via) {
     seen[tex] = 1; auto it = g_texNameById.find(tex);
     logf("[fogdiag2] tex=%u name=%s emissive=%d seeThru=%d water=%d via=%s afterFog=%d fbo=%u fogLoc=%d", tex, it != g_texNameById.end() ? it->second.c_str() : "?", row.emissive ? 1 : 0, row.seeThru ? 1 : 0, water ? 1 : 0, via, g_atRanFrame == g_frame ? 1 : 0, (unsigned)g_curFBO, g_progFogLoc1[g_curProg] ? 1 : 0);
 }
-static bool LateFogBegin(const char* via = "elements") {
+static bool LateFogBegin(const char* via) {
     FogDiagLate(via);
+    if (LateVolDraw()) return false;   // fogged per pixel through the froxel volume (latefog.inl): the multipliers below are only the fallback
     if ((g_lateFog <= 1.0f && g_fogWaterBoost <= 1.0f && g_fogFoliageBoost <= 1.0f && g_fogEmitBoost <= 1.0f) || g_atRanFrame != g_frame || g_curFBO != 0 || !g_curProg || g_curProg >= 8192 || !g_progFogLoc1[g_curProg] || !g_texFlagArr) return false;
     GLuint tex = g_bound2D[g_progDiffUnit[g_curProg] & 31];
     const MatRow& row = MatPolicy(tex);
@@ -458,7 +460,7 @@ static void RunAtmos(GLuint depthTex, int w, int h) {
     u3(o_glGetUniformLocation(p, "u_sunCol"), g_atSunCol[0] * g_atSunInt, g_atSunCol[1] * g_atSunInt, g_atSunCol[2] * g_atSunInt);
     u3(o_glGetUniformLocation(p, "u_ambCol"), amb[0] * g_atAmb * 12.566f, amb[1] * g_atAmb * 12.566f, amb[2] * g_atAmb * 12.566f);   // * 4pi cancels the iso phase
     F("u_density", g_atEnable ? g_atDensity * g_atIntensity * g_atFogMul * g_fogAmount / fmaxf(g_fogDistance, 0.05f) : 0.0f);
-    o_glUniformMatrix4fv(o_glGetUniformLocation(p, "u_VP"), 1, 0, g_sceneVP); F("u_contact", g_atContact); F("u_contactLen", g_atContactLen); F("u_contactThick", g_atContactThick); F("u_shaftContrast", g_atShaftContrast); F("u_falloff", g_atFalloff); I("u_steps", g_atEnable ? g_atSteps : 0); F("u_maxDist", g_atMaxDist); F("u_g", g_atG);
+    o_glUniformMatrix4fv(o_glGetUniformLocation(p, "u_VP"), 1, 0, g_sceneVP); F("u_contact", g_atContact); F("u_contactLen", g_atContactLen); F("u_contactThick", g_atContactThick); F("u_shaftContrast", g_atShaftContrast); F("u_falloff", g_atFalloff); F("u_downMax", g_atDownMax); I("u_steps", g_atEnable ? g_atSteps : 0); F("u_maxDist", g_atMaxDist); F("u_g", g_atG);
     F("u_frameNoise", g_atContactStable ? 0.0f : fmodf(g_frame * 0.6180339f, 1.0f)); F("u_skyFog", g_atSkyFog);   // also set for the ray-march fallback (line 129)
     I("u_skyTex", 6); F("u_hazeSky", useSky ? g_atHazeSky : 0.0f); F("u_ambScale", g_atAmb); F("u_blurStart", g_atBlurStart); F("u_blurRange", fmaxf(g_atBlurRange, 1.0f)); F("u_blurPx", g_atBlurPx * h / 1440.0f); gx.Uniform2f(o_glGetUniformLocation(p, "u_rcp"), 1.0f / w, 1.0f / h); I("u_debug", g_atDebug);
     o_glActiveTexture(0x84C0); o_glBindTexture(0x0DE1, depthTex);
@@ -476,7 +478,7 @@ static void RunAtmos(GLuint depthTex, int w, int h) {
         u3(o_glGetUniformLocation(cs, "u_cam"), cam[0], cam[1], cam[2]); u3(o_glGetUniformLocation(cs, "u_sunDir"), sun[0], sun[1], sun[2]);
         u3(o_glGetUniformLocation(cs, "u_sunCol"), g_atSunCol[0] * g_atSunInt, g_atSunCol[1] * g_atSunInt, g_atSunCol[2] * g_atSunInt);
         u3(o_glGetUniformLocation(cs, "u_ambCol"), amb[0] * g_atAmb * 12.566f, amb[1] * g_atAmb * 12.566f, amb[2] * g_atAmb * 12.566f);
-        CF("u_density", g_atDensity * g_atIntensity * g_atFogMul * g_fogAmount / fmaxf(g_fogDistance, 0.05f)); CF("u_falloff", g_atFalloff); CF("u_maxDist", g_atMaxDist);
+        CF("u_density", g_atDensity * g_atIntensity * g_atFogMul * g_fogAmount / fmaxf(g_fogDistance, 0.05f)); CF("u_falloff", g_atFalloff); CF("u_downMax", g_atDownMax); CF("u_maxDist", g_atMaxDist);
         CI("u_skyTex", 6); CF("u_hazeSky", useSky ? g_atHazeSky : 0.0f); CF("u_ambScale", g_atAmb); CF("u_g", g_atG); CF("u_shaftContrast", g_atShaftContrast); CF("u_volA", volA); gx.Uniform2f(o_glGetUniformLocation(cs, "u_vsize"), (float)vol.fw, (float)vol.fh);
         { bool lodF = g_lodEnable && g_lodFog; CF("u_lodS", lodF ? g_lodStart : 1e9f); CF("u_lodE", lodF ? g_lodEnd : 2e9f); CF("u_lodMin", lodF ? g_lodMin : 1.0f); }
         vol.BindImage(0, vol.tex, 0, 1, 0, 0x88B9 /*WRITE_ONLY*/, 0x881A);
@@ -507,6 +509,11 @@ static void RunAtmos(GLuint depthTex, int w, int h) {
     } else { I("u_mode", 0); }
     o_glDrawArrays(4, 0, 3);
     if (g_atHalf) { o_glActiveTexture(0x84C4); o_glBindTexture(0x0DE1, 0); o_glActiveTexture(0x84C0); }
+    if (useVol && g_atDebug == 0) {   // hand the volume to the draws that are still to come this frame (latefog.inl)
+        const float blk[4][4] = {{0.0f, 5.0f, g_atMaxDist, 64.0f}, {1.0f / w, 1.0f / h, 1.0f / p00, 1.0f / p11}, {amb[0] * g_atAmb, amb[1] * g_atAmb, amb[2] * g_atAmb, g_atFogSat}, {g_atHueLock, g_atDesat, g_atLift, 0.0f}};
+        memcpy(g_lateBlock, blk, sizeof blk); g_lateVolFrame = g_frame;
+        o_glActiveTexture(0x84C0 + kLateUnit); o_glBindTexture(0x806F, vol.tex);
+    }
     if (useVol) { o_glActiveTexture(0x84C5); o_glBindTexture(0x806F, 0); o_glActiveTexture(0x84C7); o_glBindTexture(0x0DE1, 0); o_glActiveTexture(0x84C0); }
     if (useSky) { o_glActiveTexture(0x84C6); o_glBindTexture(0x0DE1, 0); o_glActiveTexture(0x84C0); }
     g_sceneModified = true;

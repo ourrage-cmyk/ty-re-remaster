@@ -15,21 +15,21 @@ static const Settings kPresetVals[NPRESET] = {
 };
 typedef struct { const wchar_t* sec; const wchar_t* key; const wchar_t* label; float mn, mx, def; const wchar_t* tip; HWND bar, val, tag, lab; } Slider;
 static Slider g_sl[] = {
-    { L"post",    L"Brightness",    L"Brightness",          0.70f, 1.50f, 0.94f, L"Turn the sun up or down. Sunglasses for the whole outback." },
-    { L"post",    L"Contrast",      L"Contrast",            0.80f, 1.30f, 1.00f, L"Darks get darker, lights get lighter. Too much and even the kangaroos look dramatic." },
-    { L"post",    L"Saturation",    L"Colour intensity",    0.60f, 1.60f, 1.18f, L"Colour volume. Low = faded old photograph, high = candy shop." },
-    { L"ao",      L"Strength",      L"Crevice shadows",     0.00f, 1.50f, 0.60f, L"How dark the nooks and crannies get (needs Ambient occlusion on)." },
-    { L"ao",      L"WideStrength",  L"Corner darkness",     0.00f, 2.00f, 1.00f, L"Darkening where walls meet the floor and under rocks (needs Ambient occlusion on)." },
-    { L"shadows", L"Strength",      L"Shadow darkness",     0.00f, 1.00f, 0.50f, L"How dark shadows are. Zero = ghost shadows, one = film noir." },
-    { L"shadows", L"GrassStrength", L"Shadows on grass",    0.00f, 1.00f, 0.35f, L"Shadow strength on grass blades. Keep it low or the lawn gets patchy." },
-    { L"gi",      L"Strength",      L"Bounce light",        0.00f, 3.00f, 0.70f, L"How loudly light gossips between surfaces (needs Global illumination on)." },
-    { L"fog",     L"Amount",        L"Fog amount",          0.00f, 3.00f, 1.00f, L"How much of the game's own fog you get. More fog = more mystery and less visibility." },
-    { L"fog",     L"Distance",      L"Fog distance",        0.30f, 4.00f, 1.00f, L"How far you can see before the world dissolves into haze." },
-    { L"atmos",   L"Intensity",     L"Distance haze",       0.00f, 4.00f, 1.20f, L"Dusty haze over far-away rocks and mountains. Lower = crisp, higher = dusty (needs Volumetric fog on)." },
-    { L"atmos",   L"SunIntensity",  L"Light shafts",        0.00f, 8.00f, 2.00f, L"Brightness of the sun beams cutting through the haze (needs Volumetric fog on)." },
-    { L"atmos",   L"ContactShadows",L"Contact shadows",     0.00f, 1.00f, 0.00f, L"Tiny sharp shadows where things touch the ground. The one slider here that costs performance: zero is free." },
-    { L"tess",    L"ReliefDepth",   L"Surface relief",      0.00f, 10.00f, 3.00f, L"How deep cracks, grain and rope strands are carved. High values look rugged, very high values look like cardboard." },
-    { L"post",    L"Sharpen",       L"Sharpening",          0.00f, 1.00f, 0.35f, L"Edge crispness. Too much and you can count the pixels, too little and it looks like a watercolour." },
+    { L"post",    L"Brightness",    L"Brightness",          0.70f, 1.50f, 0.94f, L"Overall picture brightness." },
+    { L"post",    L"Contrast",      L"Contrast",            0.80f, 1.30f, 1.00f, L"Difference between dark and light." },
+    { L"post",    L"Saturation",    L"Colour intensity",    0.60f, 1.60f, 1.18f, L"How strong colours are." },
+    { L"ao",      L"Strength",      L"Crevice shadows",     0.00f, 1.50f, 0.60f, L"Darkness in small gaps. Needs Contact shading." },
+    { L"ao",      L"WideStrength",  L"Corner darkness",     0.00f, 2.00f, 1.00f, L"Darkness where walls meet the ground. Needs Contact shading." },
+    { L"shadows", L"Strength",      L"Shadow darkness",     0.00f, 1.00f, 0.50f, L"How dark shadows are." },
+    { L"shadows", L"GrassStrength", L"Shadows on grass",    0.00f, 1.00f, 0.35f, L"How dark shadows on grass are." },
+    { L"gi",      L"Strength",      L"Bounce light",        0.00f, 3.00f, 0.70f, L"Strength of light bouncing between surfaces. Needs Bounce light." },
+    { L"fog",     L"Amount",        L"Fog amount",          0.00f, 3.00f, 1.00f, L"Strength of the game's own fog." },
+    { L"fog",     L"Distance",      L"Fog distance",        0.30f, 4.00f, 1.00f, L"How far away the game's own fog starts." },
+    { L"atmos",   L"Intensity",     L"Distance haze",       0.00f, 4.00f, 1.20f, L"Dust and haze over far-away scenery. Needs Fog and sun beams." },
+    { L"atmos",   L"SunIntensity",  L"Sun beams",        0.00f, 8.00f, 2.00f, L"Brightness of sun beams. Needs Fog and sun beams." },
+    { L"atmos",   L"ContactShadows",L"Contact shadows",     0.00f, 1.00f, 0.00f, L"Small sharp shadows where things touch the ground. Lowers performance." },
+    { L"tess",    L"ReliefDepth",   L"Surface relief",      0.00f, 10.00f, 3.00f, L"Depth of cracks and grain. Needs Surface detail." },
+    { L"post",    L"Sharpen",       L"Sharpening",          0.00f, 1.00f, 0.35f, L"Crispness of edges." },
 };
 #define NSL (int)(sizeof g_sl / sizeof g_sl[0])
 #define SL_CONTACT 12   // index of the slider that has a performance cost
@@ -125,35 +125,31 @@ static void GameClashText(wchar_t* out, int n) {
     int msaa = GameDisplayValue("MSAA", v, sizeof v) && atoi(v) >= 2;   // "off", "2x", "4x", "8x"
     int aa = R(L"post", L"AA", 2);                                      // tyrender Edge smoothing: 0 off, 1 FXAA, 2 TAA, 3 TAA + FXAA
     if (!ssao && !(msaa && aa != 0)) return;
-    swprintf(out, n, L"Clash with the game's settings.ini: %ls%ls%ls. Turn them off there (Display section).",
-        ssao ? L"SSAO is on (AO runs twice)" : L"", (ssao && msaa && aa) ? L" and " : L"", (msaa && aa) ? L"MSAA is on (edges smoothed twice)" : L"");
+    swprintf(out, n, L"In the game's own display options, turn off %ls%ls%ls: this mod already does it.",
+        ssao ? L"SSAO" : L"", (ssao && msaa && aa) ? L" and " : L"", (msaa && aa) ? L"MSAA" : L"");
 }
 
 // ------------------------------------------------------------ window
-enum { ID_P0 = 100, ID_AO = 110, ID_ATMOS, ID_TESS, ID_TESSALL, ID_POST, ID_GI, ID_AA, ID_SHADOW, ID_DETAIL, ID_PLAY = 130, ID_STOCK, ID_STEAM, ID_ADV, ID_RESET, ID_MORE, ID_TAB = 136, ID_REPORT = 137, ID_SL0 = 300 };
-enum { TG_AO, TG_GI, TG_ATM, TG_TESS, TG_TESSALL, TG_POST, TG_AA, TG_SHADOW, TG_DETAIL, TG_N };
-static HWND g_hw, h_preset[NPRESET], h_presetNote, h_ao, h_atmos, h_tess, h_tessAll, h_post, h_gi, h_aa, h_shadow, h_detail, h_status, h_total, h_overall, h_dTitle, h_dText;
+enum { ID_P0 = 100, ID_AO = 110, ID_ATMOS, ID_TESS, ID_TESSALL, ID_POST, ID_GI, ID_AA, ID_SHADOW, ID_DETAIL, ID_PLAY = 130, ID_STOCK, ID_STEAM, ID_ADV, ID_RESET, ID_MORE, ID_TAB = 136, ID_REPORT = 137, ID_EMIT = 138, ID_SL0 = 300 };
+enum { TG_AO, TG_GI, TG_ATM, TG_TESS, TG_TESSALL, TG_POST, TG_AA, TG_SHADOW, TG_DETAIL, TG_EMIT, TG_N };
+static HWND g_hw, h_preset[NPRESET], h_presetNote, h_ao, h_atmos, h_tess, h_tessAll, h_post, h_gi, h_emit, h_aa, h_shadow, h_detail, h_status, h_overall, h_dText;
 static Settings g_s; static int g_updating, g_presetSel = -1, g_expanded;
 static HWND h_aaLab, h_shLab; static HWND g_tagH[TG_N]; static int g_tagLv[TG_N], g_slLv[64], g_overallLv;
-static HFONT g_font, g_fontB, g_fontT, g_fontBig;
+static HFONT g_font, g_fontB, g_fontBig;
 // Controls are grouped into pages: five tabs (shown in the expanded view, one at a time), the expanded-only extras, and PG_ANY = always shown.
 enum { PG_T0, PG_T1, PG_T2, PG_T3, PG_T4, PG_EXP, PG_N, PG_ANY = -1 };
 static HWND g_page[PG_N][64]; static int g_np[PG_N], g_pg = PG_ANY, g_tab;
 static HWND h_play, h_stock, h_more, h_tab;
-typedef struct { HWND h; const wchar_t* title; const wchar_t* text; const int* lv; } Desc;
+typedef struct { HWND h; const wchar_t* text; } Desc;
 static Desc g_desc[160]; static int g_nd, g_descCur = -1;
-static const wchar_t* kLvName[4] = { L"Free", L"Low", L"Medium", L"High" };
-static const wchar_t* kTotName[4] = { L"LOW", L"MEDIUM", L"HIGH", L"EXTREME" };
+static const wchar_t* kLvName[4] = { L"", L"Low", L"Medium", L"High" };
+static const wchar_t* kTotName[4] = { L"Low", L"Medium", L"High", L"Very high" };
 static COLORREF LvColor(int lv) { return lv == 0 ? RGB(105, 105, 105) : lv == 1 ? RGB(0, 135, 0) : lv == 2 ? RGB(205, 110, 0) : RGB(200, 0, 0); }
 static int Lvl(float ms) { return ms < 0.2f ? 0 : ms < 1.5f ? 1 : ms < 3.5f ? 2 : 3; }   // thresholds on the measured GPU frame-time cost
 static int TotLvl(float ms) { return ms < 1.5f ? 0 : ms < 7.0f ? 1 : ms < 14.0f ? 2 : 3; }
 
-static void AddDesc(HWND h, const wchar_t* title, const wchar_t* text) { if (g_nd < 160) { g_desc[g_nd].h = h; g_desc[g_nd].title = title; g_desc[g_nd].text = text; g_desc[g_nd].lv = NULL; g_nd++; } }
-static void ShowDescIdx(int i) {
-    wchar_t b[1500]; SetWindowTextW(h_dTitle, g_desc[i].title);
-    if (g_desc[i].lv) swprintf(b, 1500, L"%ls\n\nPerformance impact: %ls", g_desc[i].text, kLvName[*g_desc[i].lv]); else wcsncpy(b, g_desc[i].text, 1499);
-    b[1499] = 0; SetWindowTextW(h_dText, b);
-}
+static void AddDesc(HWND h, const wchar_t* text) { if (g_nd < 160) { g_desc[g_nd].h = h; g_desc[g_nd].text = text; g_nd++; } }
+static void ShowDescIdx(int i) { SetWindowTextW(h_dText, g_desc[i].text); }
 static void ShowDesc(HWND w) {
     for (int i = 0; i < g_nd; i++) if (g_desc[i].h == w) { if (g_descCur != i) { g_descCur = i; ShowDescIdx(i); } return; }
 }
@@ -168,23 +164,24 @@ static void LiveReload(void) {   // tell a running tyrender to re-read the ini
     HANDLE h = CreateFileW(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL); if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
 }
 static void UpdateStatus(const wchar_t* extra) {
-    wchar_t exe[MAX_PATH], m[400], clash[300]; swprintf(exe, MAX_PATH, L"%lsTY_tyrender.exe", g_dir);
-    int patched = GetFileAttributesW(exe) != INVALID_FILE_ATTRIBUTES;
+    wchar_t m[400], clash[300];
     GameClashText(clash, 300);   // re-read every timer tick, so a change in the game's settings.ini shows up within 2 s
-    swprintf(m, 400, L"%ls%ls", GameRunning() ? L"Game running: sliders apply live. " : L"",
-        extra ? extra : clash[0] ? clash : patched ? L"Ready." : L"Ready to play. The first launch sets itself up; your original game files are never changed.");
+    swprintf(m, 400, L"%ls%ls", GameRunning() ? L"Game running, changes apply live. " : L"",
+        extra ? extra : clash[0] ? clash : L"Ready.");
     SetWindowTextW(h_status, m);
 }
 static void SliderText(int i) {
     int pos = (int)SendMessageW(g_sl[i].bar, TBM_GETPOS, 0, 0); float v = g_sl[i].mn + (g_sl[i].mx - g_sl[i].mn) * pos / 100.0f;
     wchar_t b[32]; swprintf(b, 32, L"%.2f", v); SetWindowTextW(g_sl[i].val, b);
 }
+static int SliderPos(int i, float v) { int pos = (int)((v - g_sl[i].mn) / (g_sl[i].mx - g_sl[i].mn) * 100.0f + 0.5f); return pos < 0 ? 0 : pos > 100 ? 100 : pos; }
 static void SliderToIni(int i) {
-    int pos = (int)SendMessageW(g_sl[i].bar, TBM_GETPOS, 0, 0); Wf(g_sl[i].sec, g_sl[i].key, g_sl[i].mn + (g_sl[i].mx - g_sl[i].mn) * pos / 100.0f);
+    int pos = (int)SendMessageW(g_sl[i].bar, TBM_GETPOS, 0, 0);
+    if (SliderPos(i, Rf(g_sl[i].sec, g_sl[i].key, g_sl[i].def)) == pos) return;   // not moved: keep the exact value (0.70 must not turn into 0.69)
+    Wf(g_sl[i].sec, g_sl[i].key, g_sl[i].mn + (g_sl[i].mx - g_sl[i].mn) * pos / 100.0f);
 }
 static void SlidersFromIni(void) {
-    for (int i = 0; i < NSL; i++) { float v = Rf(g_sl[i].sec, g_sl[i].key, g_sl[i].def); int pos = (int)((v - g_sl[i].mn) / (g_sl[i].mx - g_sl[i].mn) * 100.0f + 0.5f);
-        if (pos < 0) pos = 0; if (pos > 100) pos = 100; SendMessageW(g_sl[i].bar, TBM_SETPOS, TRUE, pos); SliderText(i); }
+    for (int i = 0; i < NSL; i++) { int pos = SliderPos(i, Rf(g_sl[i].sec, g_sl[i].key, g_sl[i].def)); SendMessageW(g_sl[i].bar, TBM_SETPOS, TRUE, pos); SliderText(i); }
 }
 static void ToUI(void) {
     g_updating = 1;
@@ -214,34 +211,31 @@ static int MatchPreset(void) {
     return -1;
 }
 static const wchar_t* kPresetNote[NPRESET] = {
-    L"Low: the original look with a light polish. For old laptops and integrated graphics.",
-    L"Medium (recommended): the sweet spot. Smooth on most mid-range graphics cards.",
-    L"High: adds bounce light and contact shadows. Wants a decent graphics card.",
-    L"Ultra: everything, as sharp as it goes. Wants a strong graphics card." };
+    L"Close to the original look. For laptops and older graphics cards.",
+    L"Recommended. Runs well on most graphics cards.",
+    L"Adds bounce light and contact shadows. For fast graphics cards.",
+    L"Everything on. For the fastest graphics cards." };
 static void RefreshCosts(void) {
     g_s.contact = Rf(L"atmos", L"ContactShadows", 0.0f) > 0.0f;   // follows the Contact shadows slider
     g_costTotal = CostEstimate(&g_s, g_cost);
     // what each option WOULD cost if it were on (so the tag is useful before ticking the box)
     Settings t = g_s; float c[C_N]; t.ao = t.gi = t.atmos = t.tess = t.post = 1; t.contact = 0; t.tessAll = 0; CostEstimate(&t, c);
     g_tagLv[TG_AO] = Lvl(c[C_AO]); g_tagLv[TG_GI] = Lvl(c[C_GI]); g_tagLv[TG_ATM] = Lvl(c[C_ATM]); g_tagLv[TG_TESS] = Lvl(c[C_TESS]); g_tagLv[TG_POST] = Lvl(0.3f * g_pixScale);
-    g_tagLv[TG_SHADOW] = Lvl(c[C_SHADOW]); g_tagLv[TG_AA] = Lvl(g_s.aa == 0 ? 0.0f : g_s.aa == 1 ? 0.5f * g_pixScale : 0.8f * g_pixScale); g_tagLv[TG_DETAIL] = 0;
+    g_tagLv[TG_SHADOW] = Lvl(c[C_SHADOW]); g_tagLv[TG_AA] = Lvl(g_s.aa == 0 ? 0.0f : g_s.aa == 1 ? 0.5f * g_pixScale : 0.8f * g_pixScale); g_tagLv[TG_DETAIL] = g_tagLv[TG_EMIT] = 1;
     t.tessAll = 1; CostEstimate(&t, c); g_tagLv[TG_TESSALL] = Lvl(c[C_TESS]);
     for (int i = 0; i < NSL; i++) g_slLv[i] = 0;
     { int pos = (int)SendMessageW(g_sl[SL_CONTACT].bar, TBM_GETPOS, 0, 0); g_slLv[SL_CONTACT] = pos > 0 ? Lvl(1.6f * g_pixScale) : 0; }
-    for (int i = 0; i < TG_N; i++) if (g_tagH[i]) { SetWindowTextW(g_tagH[i], i == TG_DETAIL ? L"Varies" : kLvName[g_tagLv[i]]); InvalidateRect(g_tagH[i], NULL, TRUE); }
+    for (int i = 0; i < TG_N; i++) if (g_tagH[i]) { SetWindowTextW(g_tagH[i], i == TG_DETAIL ? L"Low" : kLvName[g_tagLv[i]]); InvalidateRect(g_tagH[i], NULL, TRUE); }
     for (int i = 0; i < NSL; i++) if (g_sl[i].tag) { SetWindowTextW(g_sl[i].tag, kLvName[g_slLv[i]]); InvalidateRect(g_sl[i].tag, NULL, TRUE); }
     g_overallLv = TotLvl(g_costTotal);
     { static const int kDep[] = { 5, 5, 5, 1, 1, 0, 0, 2, 0, 0, 3, 3, 0, 4, 5 };   // slider -> effect it needs: 1 AO, 2 GI, 3 fog, 4 surface detail, 5 post; 0 = always live
       int on[6] = { 1, g_s.ao, g_s.gi, g_s.atmos, g_s.tess, g_s.post };
       for (int i = 0; i < NSL; i++) { BOOL en = on[kDep[i]] ? TRUE : FALSE; EnableWindow(g_sl[i].bar, en); EnableWindow(g_sl[i].lab, en); EnableWindow(g_sl[i].val, en); EnableWindow(g_sl[i].tag, en); } }
-    wchar_t m[200]; swprintf(m, 200, L"Overall performance impact:  %ls", kTotName[g_overallLv]); SetWindowTextW(h_overall, m); InvalidateRect(h_overall, NULL, TRUE);
-    swprintf(m, 200, L"Slowdown compared with the original game. A faster card or a lower resolution (now %dx%d) makes it lighter.", g_resW, g_resH);
-    SetWindowTextW(h_total, m);
+    wchar_t m[200]; swprintf(m, 200, L"Performance cost: %ls", kTotName[g_overallLv]); SetWindowTextW(h_overall, m); InvalidateRect(h_overall, NULL, TRUE);
     int mp = MatchPreset();
     g_presetSel = mp; for (int i = 0; i < NPRESET; i++) InvalidateRect(h_preset[i], NULL, TRUE);
     if (GetFileAttributesW(g_ini) != INVALID_FILE_ATTRIBUTES) WritePrivateProfileStringW(L"shots", L"Preset", mp >= 0 ? kPresets[mp] : L"Custom", g_ini);   // names the A/B screenshots (abshot.inl)
-    SetWindowTextW(h_presetNote, mp >= 0 ? kPresetNote[mp] : L"Custom mix: you changed something. Click a preset to snap back.");
-    if (g_descCur >= 0) ShowDescIdx(g_descCur);
+    SetWindowTextW(h_presetNote, mp >= 0 ? kPresetNote[mp] : L"Custom settings.");
 }
 static void SaveAll(void) { FromUI(); RefreshCosts(); SaveSettings(&g_s); for (int i = 0; i < NSL; i++) SliderToIni(i); if (GameRunning()) LiveReload(); }
 static HWND Ctl(const wchar_t* cls, const wchar_t* txt, DWORD style, int x, int y, int w, int h, int id) {
@@ -258,36 +252,22 @@ static int EnsurePatched(void) {
     if (PatchExe(in, out, err, 300)) return 1;
     MessageBoxW(g_hw, err, L"TYLauncher - could not create TY_tyrender.exe (will try DLL injection)", MB_ICONWARNING); return 0;
 }
-static void AssignLv(void) {   // the description panel shows the live impact level of the control under the mouse
-    for (int i = 0; i < g_nd; i++) { HWND h = g_desc[i].h; const int* lv = NULL;
-        if (h == h_ao || h == g_tagH[TG_AO]) lv = &g_tagLv[TG_AO]; else if (h == h_gi || h == g_tagH[TG_GI]) lv = &g_tagLv[TG_GI]; else if (h == h_atmos || h == g_tagH[TG_ATM]) lv = &g_tagLv[TG_ATM];
-        else if (h == h_tess || h == g_tagH[TG_TESS]) lv = &g_tagLv[TG_TESS]; else if (h == h_tessAll || h == g_tagH[TG_TESSALL]) lv = &g_tagLv[TG_TESSALL]; else if (h == h_post || h == g_tagH[TG_POST]) lv = &g_tagLv[TG_POST];
-        else if (h == h_aa || h == h_aaLab || h == g_tagH[TG_AA]) lv = &g_tagLv[TG_AA]; else if (h == h_shadow || h == h_shLab || h == g_tagH[TG_SHADOW]) lv = &g_tagLv[TG_SHADOW];
-        else for (int s = 0; s < NSL; s++) if (h == g_sl[s].lab || h == g_sl[s].bar || h == g_sl[s].val || h == g_sl[s].tag) lv = &g_slLv[s];
-        g_desc[i].lv = lv; }
-}
-static const wchar_t* kPresetTitle[NPRESET] = { L"Low - potato mode", L"Medium - the sweet spot", L"High - look at me", L"Ultra - because we can" };
-static const wchar_t* kPresetText[NPRESET] = {
-    L"The original game with a light polish: smoother edges and cleaner shadows. No fancy lighting, so it runs on old laptops.\n\nPerformance impact: LOW.",
-    L"The outback as it was meant to be seen: crevice shadows, dusty haze with sun beams, carved ground detail and smooth edges.\n\nWe recommend this one. Performance impact: MEDIUM.",
-    L"Medium plus bounce light (red rocks tint the sand beside them) and contact shadows under Ty's feet. Needs a decent graphics card.\n\nPerformance impact: HIGH.",
-    L"Everything turned up: razor-sharp shadows, thick haze, extra occlusion and bounce, real bumpy ground. Needs a strong graphics card.\n\nPerformance impact: EXTREME." };
-static void AddDesc2(HWND a, HWND b, const wchar_t* title, const wchar_t* text) { AddDesc(a, title, text); AddDesc(b, title, text); }
+static void AddDesc2(HWND a, HWND b, const wchar_t* text) { AddDesc(a, text); AddDesc(b, text); }
 // Simple view: presets, impact, Play and the Customise button. Expanded view: compact presets, tabs and the help panel.
 static void ApplyLayout(void) {
     int exp = g_expanded;
     for (int i = 0; i < NPRESET; i++) MoveWindow(h_preset[i], exp ? 10 + i * 148 : 16 + i * 114, exp ? 10 : 16, exp ? 140 : 108, exp ? 30 : 40, TRUE);
-    MoveWindow(h_presetNote, 16, exp ? 46 : 62, exp ? 568 : 448, exp ? 20 : 34, TRUE);
-    MoveWindow(h_overall, 16, exp ? 70 : 106, exp ? 568 : 448, 26, TRUE);
-    MoveWindow(h_play, 16, exp ? 512 : 144, exp ? 200 : 226, exp ? 36 : 46, TRUE);
-    MoveWindow(h_stock, exp ? 224 : 250, exp ? 512 : 144, exp ? 170 : 214, exp ? 36 : 46, TRUE);
-    MoveWindow(h_more, exp ? 402 : 16, exp ? 512 : 204, exp ? 190 : 200, exp ? 36 : 28, TRUE);
-    SetWindowTextW(h_more, exp ? L"<<  Simpler view" : L"Customise settings  >>");
-    MoveWindow(h_status, 16, exp ? 552 : 250, exp ? 568 : 448, exp ? 40 : 36, TRUE);
+    MoveWindow(h_presetNote, 16, exp ? 48 : 66, exp ? 370 : 448, 20, TRUE);
+    MoveWindow(h_overall, exp ? 390 : 16, exp ? 48 : 88, exp ? 196 : 448, 20, TRUE);
+    MoveWindow(h_play, 16, exp ? 430 : 120, exp ? 200 : 226, exp ? 36 : 46, TRUE);
+    MoveWindow(h_stock, exp ? 224 : 250, exp ? 430 : 120, exp ? 170 : 214, exp ? 36 : 46, TRUE);
+    MoveWindow(h_more, exp ? 402 : 16, exp ? 430 : 176, exp ? 182 : 226, exp ? 36 : 30, TRUE);
+    SetWindowTextW(h_more, exp ? L"Fewer settings" : L"More settings");
+    MoveWindow(h_status, 16, exp ? 474 : 214, exp ? 568 : 448, 34, TRUE);
     for (int p = 0; p < PG_N; p++) for (int k = 0; k < g_np[p]; k++)
         ShowWindow(g_page[p][k], (p == PG_EXP ? exp : exp && p == g_tab) ? SW_SHOW : SW_HIDE);
     ShowWindow(h_tab, exp ? SW_SHOW : SW_HIDE);
-    RECT r = { 0, 0, exp ? 600 : 480, exp ? 596 : 300 };
+    RECT r = { 0, 0, exp ? 600 : 480, exp ? 512 : 252 };
     AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
     SetWindowPos(g_hw, NULL, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
 }
@@ -400,65 +380,55 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         g_hw = h; GameResolution();
         g_font = CreateFontW(-13, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
         g_fontB = CreateFontW(-13, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-        g_fontT = CreateFontW(-18, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
         g_fontBig = CreateFontW(-15, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
         HWND c, l; int y;
         // ---- always shown: presets, impact and the main actions. ApplyLayout places them for the simple or the expanded view.
         g_pg = PG_ANY;
         for (int i = 0; i < NPRESET; i++) {
             h_preset[i] = Ctl(L"BUTTON", kPresets[i], BS_OWNERDRAW | (i == 0 ? WS_GROUP : 0) | WS_TABSTOP, 16 + i * 114, 16, 108, 40, ID_P0 + i);
-            SendMessageW(h_preset[i], WM_SETFONT, (WPARAM)g_fontBig, TRUE); AddDesc(h_preset[i], kPresetTitle[i], kPresetText[i]);
+            SendMessageW(h_preset[i], WM_SETFONT, (WPARAM)g_fontBig, TRUE); AddDesc(h_preset[i], kPresetNote[i]);
         }
-        h_presetNote = Label(L"", 16, 62, 448, 34);
-        h_overall = Ctl(L"STATIC", L"", SS_LEFT | SS_NOTIFY, 16, 106, 448, 26, 0); SendMessageW(h_overall, WM_SETFONT, (WPARAM)g_fontT, TRUE);
-        AddDesc(h_overall, L"Overall performance impact", L"Everything switched on, added up: LOW, MEDIUM, HIGH or EXTREME. It is a guide based on measured costs; your graphics card and resolution decide the real result.");
-        h_play = Ctl(L"BUTTON", L"Play with HD renderer", BS_DEFPUSHBUTTON | WS_TABSTOP, 16, 144, 226, 46, ID_PLAY); SendMessageW(h_play, WM_SETFONT, (WPARAM)g_fontBig, TRUE);
-        AddDesc(h_play, L"Play with HD renderer", L"Starts the game with the renderer and your current settings. Keep this window open while you play: every slider changes the picture live.");
-        h_stock = Ctl(L"BUTTON", L"Play original (no mod)", WS_TABSTOP, 250, 144, 214, 46, ID_STOCK); AddDesc(h_stock, L"Play original", L"Starts the untouched original game. Handy for comparing, or for when you just want to feel nostalgic.");
-        h_more = Ctl(L"BUTTON", L"Customise settings  >>", WS_TABSTOP, 16, 204, 200, 28, ID_MORE); AddDesc(h_more, L"Customise", L"Opens the effects and look controls in tabs, plus the advanced tools. You do not need any of it: the presets already pick good settings.");
-        h_status = Ctl(L"STATIC", L"", 0, 16, 250, 448, 36, 0);   // 2 lines: the clash warning can be long
-        // ---- expanded view only: impact detail, tabs and the help panel
+        h_presetNote = Label(L"", 16, 66, 448, 20);
+        h_overall = Ctl(L"STATIC", L"", SS_LEFT | SS_NOTIFY, 16, 88, 448, 20, 0); SendMessageW(h_overall, WM_SETFONT, (WPARAM)g_fontB, TRUE);
+        AddDesc(h_overall, L"An estimate for your resolution, compared with the original game.");
+        h_play = Ctl(L"BUTTON", L"Play", BS_DEFPUSHBUTTON | WS_TABSTOP, 16, 120, 226, 46, ID_PLAY); SendMessageW(h_play, WM_SETFONT, (WPARAM)g_fontBig, TRUE);
+        AddDesc(h_play, L"Starts the game with the new graphics. Press F10 in the game for live settings.");
+        h_stock = Ctl(L"BUTTON", L"Play original", WS_TABSTOP, 250, 120, 214, 46, ID_STOCK); AddDesc(h_stock, L"Starts the unmodified game.");
+        h_more = Ctl(L"BUTTON", L"More settings", WS_TABSTOP, 16, 176, 226, 30, ID_MORE);
+        h_status = Ctl(L"STATIC", L"", 0, 16, 214, 448, 34, 0);   // 2 lines: the clash warning can be long
+        // ---- expanded view only: tabs and one line of help
         g_pg = PG_EXP;
-        h_total = Ctl(L"STATIC", L"", SS_NOTIFY, 16, 96, 568, 36, 0);
-        AddDesc(h_total, L"Overall performance impact", L"Everything switched on, added up: LOW, MEDIUM, HIGH or EXTREME. It is a guide based on measured costs; your graphics card and resolution decide the real result.");
-        h_tab = CreateWindowW(WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 136, 580, 290, g_hw, (HMENU)(INT_PTR)ID_TAB, NULL, NULL);
+        h_tab = CreateWindowW(WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 76, 580, 312, g_hw, (HMENU)(INT_PTR)ID_TAB, NULL, NULL);
         SendMessageW(h_tab, WM_SETFONT, (WPARAM)g_font, TRUE);
-        static const wchar_t* kTabName[] = { L"Effects", L"Light and shadow", L"Air and fog", L"Picture", L"Advanced" };
+        static const wchar_t* kTabName[] = { L"Effects", L"Light and shadow", L"Air and fog", L"Picture", L"Tools" };
         for (int t = 0; t < 5; t++) { TCITEMW ti = { TCIF_TEXT }; ti.pszText = (LPWSTR)kTabName[t]; SendMessageW(h_tab, TCM_INSERTITEMW, t, (LPARAM)&ti); }
-        h_dTitle = Ctl(L"STATIC", L"", SS_LEFT, 16, 432, 568, 24, 0); SendMessageW(h_dTitle, WM_SETFONT, (WPARAM)g_fontT, TRUE);
-        h_dText = Ctl(L"STATIC", L"", SS_LEFT, 16, 456, 568, 50, 0);
-        SetWindowTextW(h_dTitle, L"Welcome, mate!");
-        SetWindowTextW(h_dText, L"Hover over anything to see what it does. Pick a preset to start, then fine-tune on the tabs.");
-        // ---- tab 0: effects (checkbox, impact tag, help text)
-        g_pg = PG_T0; y = 170;
-        h_ao = Ctl(L"BUTTON", L"Ambient occlusion (soft crevice shadows)", BS_AUTOCHECKBOX | WS_TABSTOP, 30, y, 440, 22, ID_AO); c = Tag(TG_AO, 490, y + 2);
-        AddDesc2(h_ao, c, L"Ambient occlusion - crevice shadows", L"Adds the soft darkness where things almost touch: under rocks, between fence boards, beside Ty's feet. Without it the world looks like it is floating a millimetre above itself."); y += 26;
-        h_gi = Ctl(L"BUTTON", L"Global illumination (bounce light, colour bleeding)", BS_AUTOCHECKBOX | WS_TABSTOP, 30, y, 440, 22, ID_GI); c = Tag(TG_GI, 490, y + 2);
-        AddDesc2(h_gi, c, L"Global illumination - colour gossip", L"Light bounces around: a red rock tints the sand next to it, a green bush glows onto Ty. Lovely, but one of the hungriest effects and quite subtle in this game.\n\nThe first thing to switch off if you need frames."); y += 26;
-        h_atmos = Ctl(L"BUTTON", L"Volumetric fog + light shafts", BS_AUTOCHECKBOX | WS_TABSTOP, 30, y, 440, 22, ID_ATMOS); c = Tag(TG_ATM, 490, y + 2);
-        AddDesc2(h_atmos, c, L"Volumetric fog - outback atmosphere", L"Dusty haze that fades far-away rocks into the distance (and the mountains painted on the horizon), plus sun beams through the air. It is what stops everything looking crisp from here to Uluru."); y += 26;
-        h_tess = Ctl(L"BUTTON", L"Surface detail (cracks, grain, rope strands)", BS_AUTOCHECKBOX | WS_TABSTOP, 30, y, 440, 22, ID_TESS); c = Tag(TG_TESS, 490, y + 2);
-        AddDesc2(h_tess, c, L"Surface detail - texture you can almost touch", L"Uses each texture's own paint to carve cracks, wood grain and rope strands into the surface, so the ground has relief instead of being a flat painting. Characters are left alone, so Ty never grows wrinkles."); y += 26;
-        h_tessAll = Ctl(L"BUTTON", L"   ...plus real bumpy geometry on the ground (heavy)", BS_AUTOCHECKBOX | WS_TABSTOP, 30, y, 440, 22, ID_TESSALL); c = Tag(TG_TESSALL, 490, y + 2);
-        AddDesc2(h_tessAll, c, L"Real bumpy geometry - for show-offs", L"Cuts the ground and props into thousands of tiny triangles so the relief is real geometry, not just clever shading. Most visible when the camera skims low over the sand.\n\nMost of the effect is already in Surface detail."); y += 26;
-        h_post = Ctl(L"BUTTON", L"Finishing touches (colour grade, sharpening, smoothing)", BS_AUTOCHECKBOX | WS_TABSTOP, 30, y, 440, 22, ID_POST); c = Tag(TG_POST, 490, y + 2);
-        AddDesc2(h_post, c, L"Finishing touches - the final polish", L"Edge smoothing, a gentle film-like colour curve and sharpening applied to the finished picture. Cheap and makes a surprising difference."); y += 30;
-        l = h_aaLab = Label(L"Edge smoothing:", 30, y + 3, 110, 18);
+        h_dText = Ctl(L"STATIC", L"", SS_LEFT, 16, 394, 568, 32, 0);
+        // ---- tab 0: effects (checkbox, cost, help text)
+        g_pg = PG_T0;
+        l = Label(L"Cost", 484, 106, 78, 18); SetWindowLongW(l, GWL_STYLE, GetWindowLongW(l, GWL_STYLE) | SS_CENTER);
+        y = 126;
+#define EFFECT(h, label, id, tag, help) h = Ctl(L"BUTTON", label, BS_AUTOCHECKBOX | WS_TABSTOP, 30, y, 440, 22, id); c = Tag(tag, 490, y + 2); AddDesc2(h, c, help); y += 26;
+        EFFECT(h_atmos, L"Fog and sun beams", ID_ATMOS, TG_ATM, L"Haze over far-away scenery, with sun beams.")
+        EFFECT(h_ao, L"Contact shading", ID_AO, TG_AO, L"Soft darkness where things meet: under rocks, in corners, at Ty's feet.")
+        EFFECT(h_gi, L"Bounce light", ID_GI, TG_GI, L"Surfaces tint what is next to them. Turn this off first if the game is slow.")
+        EFFECT(h_emit, L"Light from portals and fire (new)", ID_EMIT, TG_EMIT, L"Portals, fire and crystals light up what is around them.")
+        EFFECT(h_tess, L"Surface detail", ID_TESS, TG_TESS, L"Gives cracks, wood grain and rope real depth.")
+        EFFECT(h_tessAll, L"Extra surface geometry", ID_TESSALL, TG_TESSALL, L"Turns the depth on the ground into real geometry. Heavy, small difference.")
+        EFFECT(h_post, L"Final picture pass", ID_POST, TG_POST, L"Colours, sharpening and edge smoothing.")
+#undef EFFECT
+        y += 4;
+        l = h_aaLab = Label(L"Edge smoothing", 30, y + 3, 110, 18);
         h_aa = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 144, y, 300, 120, ID_AA);
-        SendMessageW(h_aa, CB_ADDSTRING, 0, (LPARAM)L"Off (game MSAA only)"); SendMessageW(h_aa, CB_ADDSTRING, 0, (LPARAM)L"FXAA (fast blur)");
-        SendMessageW(h_aa, CB_ADDSTRING, 0, (LPARAM)L"TAA (smoothest, recommended)"); SendMessageW(h_aa, CB_ADDSTRING, 0, (LPARAM)L"TAA + FXAA"); c = Tag(TG_AA, 490, y + 3);
-        { const wchar_t* tt = L"Edge smoothing - jaggy remover"; const wchar_t* tx = L"Off = just the game's own smoothing. FXAA = a quick soften of edges. TAA = borrows detail from previous frames for the smoothest edges and calmest shimmer (recommended). TAA + FXAA = belt and braces.\n\nImpact: LOW.";
-          AddDesc(l, tt, tx); AddDesc(h_aa, tt, tx); AddDesc(c, tt, tx); } y += 30;
-        l = h_shLab = Label(L"Shadow sharpness:", 30, y + 3, 110, 18);
+        SendMessageW(h_aa, CB_ADDSTRING, 0, (LPARAM)L"Off"); SendMessageW(h_aa, CB_ADDSTRING, 0, (LPARAM)L"Fast (FXAA)");
+        SendMessageW(h_aa, CB_ADDSTRING, 0, (LPARAM)L"Best (TAA)"); SendMessageW(h_aa, CB_ADDSTRING, 0, (LPARAM)L"Softest (TAA and FXAA)"); c = Tag(TG_AA, 490, y + 3);
+        AddDesc(l, L"Removes jagged edges."); AddDesc2(h_aa, c, L"Removes jagged edges."); y += 30;
+        l = h_shLab = Label(L"Shadow sharpness", 30, y + 3, 110, 18);
         h_shadow = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 144, y, 300, 120, ID_SHADOW);
-        SendMessageW(h_shadow, CB_ADDSTRING, 0, (LPARAM)L"2048 (original, blocky)"); SendMessageW(h_shadow, CB_ADDSTRING, 0, (LPARAM)L"4096 (crisp)");
-        SendMessageW(h_shadow, CB_ADDSTRING, 0, (LPARAM)L"8192 (razor sharp, big memory)"); c = Tag(TG_SHADOW, 490, y + 3);
-        { const wchar_t* tt = L"Shadow sharpness - how crisp the shade is"; const wchar_t* tx = L"2048 is the original blocky look, 4096 is crisp, 8192 is razor sharp but memory hungry. Takes effect the next time the game starts.";
-          AddDesc(l, tt, tx); AddDesc(h_shadow, tt, tx); AddDesc(c, tt, tx); }
-        Ctl(L"STATIC", L"Each effect shows its cost: Free, Low, Medium or High. Switch High off first if the game stutters.", SS_LEFT, 30, 388, 540, 34, 0);
+        SendMessageW(h_shadow, CB_ADDSTRING, 0, (LPARAM)L"Original"); SendMessageW(h_shadow, CB_ADDSTRING, 0, (LPARAM)L"Sharp"); SendMessageW(h_shadow, CB_ADDSTRING, 0, (LPARAM)L"Very sharp"); c = Tag(TG_SHADOW, 490, y + 3);
+        AddDesc(l, L"Changes after a restart of the game."); AddDesc2(h_shadow, c, L"Changes after a restart of the game.");
         // ---- tabs 1-3: look sliders. Each slider lands on the tab in kSlTab (1 Light & shadow, 2 Air & fog, 3 Picture).
         static const int kSlTab[NSL] = { 3, 3, 3, 1, 1, 1, 1, 1, 2, 2, 2, 2, 1, 3, 3 };
-        int sy[5] = { 172, 172, 172, 172, 172 };
+        int sy[5] = { 116, 116, 116, 116, 116 };
         for (int i = 0; i < NSL; i++) {
             int t = kSlTab[i]; g_pg = t; y = sy[t];
             g_sl[i].lab = Label(g_sl[i].label, 30, y + 5, 150, 18);
@@ -466,22 +436,27 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SendMessageW(g_sl[i].bar, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
             g_sl[i].val = Label(L"", 370, y + 5, 44, 18);
             g_sl[i].tag = Ctl(L"STATIC", L"", SS_CENTER | SS_NOTIFY, 420, y + 5, 70, 18, 0); SendMessageW(g_sl[i].tag, WM_SETFONT, (WPARAM)g_fontB, TRUE);
-            AddDesc(g_sl[i].lab, g_sl[i].label, g_sl[i].tip); AddDesc(g_sl[i].bar, g_sl[i].label, g_sl[i].tip); AddDesc(g_sl[i].val, g_sl[i].label, g_sl[i].tip); AddDesc(g_sl[i].tag, g_sl[i].label, g_sl[i].tip);
+            AddDesc2(g_sl[i].lab, g_sl[i].bar, g_sl[i].tip); AddDesc2(g_sl[i].val, g_sl[i].tag, g_sl[i].tip);
             sy[t] += 36;
         }
-        // ---- tab 4: advanced
+        // ---- tab 4: tools
         g_pg = PG_T4;
-        h_detail = Ctl(L"BUTTON", L"Game detail settings: high (props, grass, reflections)", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 172, 440, 22, ID_DETAIL); c = Tag(TG_DETAIL, 490, 174);
-        AddDesc2(h_detail, c, L"Game detail settings - the game's own dials", L"Flips the original game's detail options (props, grass, reflections, anisotropic filtering) to their highest setting. Your own settings.ini is backed up once before the first change.\n\nHow much it costs depends on your graphics card, usually not much.");
-        c = Ctl(L"BUTTON", L"Steam setup...", WS_TABSTOP, 30, 222, 160, 30, ID_STEAM); AddDesc(c, L"Steam setup", L"Copies a launch option so Steam's own Play button starts the game with the HD renderer. One-time setup.");
-        c = Ctl(L"BUTTON", L"Advanced (ini)...", WS_TABSTOP, 200, 222, 160, 30, ID_ADV); AddDesc(c, L"Advanced settings", L"Opens tyrender.ini in Notepad for the full list of knobs. For tinkerers.");
-        c = Ctl(L"BUTTON", L"Reset sliders", WS_TABSTOP, 370, 222, 170, 30, ID_RESET); AddDesc(c, L"Reset sliders", L"Puts every look slider back to its default position. Your checkboxes and preset stay as they are.");
-        c = Ctl(L"BUTTON", L"Report a problem / open logs folder", WS_TABSTOP, 30, 262, 340, 30, ID_REPORT); AddDesc(c, L"Report a problem", L"Opens the folder with the session report the mod writes each time you play. It holds hardware basics and frame times, no names or personal paths. Send that file to the author, with a screenshot and your GPU name.");
+        h_detail = Ctl(L"BUTTON", L"Highest detail in the game's own settings", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 118, 440, 22, ID_DETAIL); c = Tag(TG_DETAIL, 490, 120);
+        AddDesc2(h_detail, c, L"Props, grass and reflections. Your settings.ini is backed up first.");
+        static const struct { const wchar_t* name; int id; const wchar_t* help; } kTools[] = {
+            { L"Reset sliders", ID_RESET, L"Sets every slider back to its default." },
+            { L"Start from Steam", ID_STEAM, L"Shows how to make Steam's Play button start this version." },
+            { L"Open bug report folder", ID_REPORT, L"Send the newest file with a screenshot. It holds no names or personal folders." },
+            { L"Edit all settings", ID_ADV, L"Opens tyrender.ini in Notepad." } };
+        for (int i = 0; i < 4; i++) { c = Ctl(L"BUTTON", kTools[i].name, WS_TABSTOP, 30, 154 + i * 38, 220, 30, kTools[i].id); AddDesc(c, kTools[i].help); }
         g_pg = PG_ANY;
-        AssignLv(); LoadSettings(&g_s); ToUI(); SlidersFromIni(); SendMessageW(h_detail, BM_SETCHECK, GameDetailIsHigh(), 0); RefreshCosts();
+        LoadSettings(&g_s); ToUI(); SlidersFromIni(); SendMessageW(h_detail, BM_SETCHECK, GameDetailIsHigh(), 0); SendMessageW(h_emit, BM_SETCHECK, R(L"emit", L"Enable", 0), 0); RefreshCosts();
         UpdateStatus(NULL); SetTimer(h, 1, 2000, NULL); SetTimer(h, 2, 90, NULL); SetTimer(h, 3, 30, NULL);
         ApplyLayout();
         return 0; }
+    case WM_ACTIVATE:   // the F10 panel in the game writes the same file: show its values, or the next click here would write the old ones back
+        if (LOWORD(wp) != WA_INACTIVE && h_emit) { LoadSettings(&g_s); ToUI(); SlidersFromIni(); SendMessageW(h_emit, BM_SETCHECK, R(L"emit", L"Enable", 0), 0); RefreshCosts(); }
+        break;
     case WM_TIMER: if (wp == 3) GamepadTick(); else if (wp == 2) HoverUpdate(); else UpdateStatus(NULL); return 0;
     case WM_HSCROLL: {
         for (int i = 0; i < NSL; i++) if ((HWND)lp == g_sl[i].bar) { SliderText(i); SliderToIni(i); RefreshCosts(); if (GameRunning()) LiveReload(); ShowDesc(g_sl[i].bar); }
@@ -492,11 +467,12 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             int p = id - ID_P0; g_s = kPresetVals[p]; ToUI(); Wf(L"atmos", L"ContactShadows", g_s.contact ? 0.35f : 0.0f); Wf(L"atmos", L"Intensity", kPresetHaze[p]); Wf(L"atmos", L"Desaturation", p == 0 ? 0.8f : 0.3f); Wf(L"atmos", L"HazeLift", p == 0 ? 0.35f : 0.15f); Wf(L"post", L"Brightness", kPresetGrade[p][0]); Wf(L"post", L"Saturation", kPresetGrade[p][1]); SlidersFromIni(); SaveAll(); ShowDesc(h_preset[p]);
         }
         else if ((id >= ID_AO && id <= ID_SHADOW) && !g_updating && (code == BN_CLICKED || code == CBN_SELCHANGE)) { SaveAll(); ShowDesc((HWND)lp); }
+        else if (id == ID_EMIT && code == BN_CLICKED) { W(L"emit", L"Enable", (int)SendMessageW(h_emit, BM_GETCHECK, 0, 0)); if (GameRunning()) LiveReload(); }
         else if (id == ID_DETAIL && code == BN_CLICKED) SetGameDetail((int)SendMessageW(h_detail, BM_GETCHECK, 0, 0));
-        else if (id == ID_PLAY) { SaveAll(); int ok = EnsurePatched(); (void)ok; StartGame(1); UpdateStatus(L"Started. Keep this window open to fine-tune the sliders live."); }
+        else if (id == ID_PLAY) { SaveAll(); int ok = EnsurePatched(); (void)ok; StartGame(1); UpdateStatus(L"Started. Changes here apply live."); }
         else if (id == ID_STOCK) { SaveAll(); StartGame(0); }
         else if (id == ID_ADV) { SaveAll(); ShellExecuteW(h, L"open", L"notepad.exe", g_ini, NULL, SW_SHOWNORMAL); }
-        else if (id == ID_REPORT) { wchar_t d[MAX_PATH]; swprintf(d, MAX_PATH, L"%lstyrender\\logs", g_dir); CreateDirectoryW(d, NULL); ShellExecuteW(h, L"open", d, NULL, NULL, SW_SHOWNORMAL); UpdateStatus(L"Logs folder opened. Send the newest TYHD_report file, plus a screenshot and your GPU name. See README: Reporting a bug."); }
+        else if (id == ID_REPORT) { wchar_t d[MAX_PATH]; swprintf(d, MAX_PATH, L"%lstyrender\\logs", g_dir); CreateDirectoryW(d, NULL); ShellExecuteW(h, L"open", d, NULL, NULL, SW_SHOWNORMAL); UpdateStatus(L"Folder opened. Send the newest TYHD_report file with a screenshot."); }
         else if (id == ID_MORE) { g_expanded = !g_expanded; ApplyLayout(); }
         else if (id == ID_RESET) { for (int i = 0; i < NSL; i++) Wf(g_sl[i].sec, g_sl[i].key, g_sl[i].def); SlidersFromIni(); RefreshCosts(); if (GameRunning()) LiveReload(); }
         else if (id == ID_STEAM) {
@@ -504,9 +480,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             wchar_t opt[MAX_PATH + 64]; swprintf(opt, MAX_PATH + 64, L"\"%lsTYLauncher.exe\" --play %%command%%", g_dir);
             if (OpenClipboard(h)) { EmptyClipboard(); size_t n = (wcslen(opt) + 1) * sizeof(wchar_t); HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, n); memcpy(GlobalLock(g), opt, n); GlobalUnlock(g); SetClipboardData(CF_UNICODETEXT, g); CloseClipboard(); }
             wchar_t m[1200]; swprintf(m, 1200,
-                L"To start the HD renderer from Steam's Play button:\n\n1. Steam > Library > right-click TY the Tasmanian Tiger > Properties\n2. General > Launch options: paste (already copied to your clipboard):\n\n%ls\n\n"
-                L"Steam then runs the launcher in quick mode, which starts the game with the renderer using your saved settings.\nRemove the launch option to go back to the original game.", opt);
-            MessageBoxW(h, m, L"Steam setup", MB_ICONINFORMATION);
+                L"1. In Steam, right-click TY the Tasmanian Tiger and choose Properties.\n2. Paste this into Launch options (it is already copied):\n\n%ls\n\nDelete it again to go back to the original game.", opt);
+            MessageBoxW(h, m, L"Start from Steam", MB_ICONINFORMATION);
         }
         return 0; }
     case WM_DRAWITEM: {
@@ -525,13 +500,13 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = (HDC)wp; HWND c = (HWND)lp; int lv = -1;
         for (int i = 0; i < TG_N; i++) if (c == g_tagH[i]) lv = g_tagLv[i];
         for (int i = 0; i < NSL; i++) if (c == g_sl[i].tag) lv = g_slLv[i];
-        if (c == h_overall) lv = g_overallLv == 0 ? 1 : g_overallLv == 1 ? 2 : 3;   // LOW green, MEDIUM amber, HIGH/EXTREME red
+        if (c == h_overall) lv = g_overallLv == 0 ? 1 : g_overallLv == 1 ? 2 : 3;   // Low green, Medium amber, High and Very high red
         if (g_gpSeen) for (int i = 0; i < NSL; i++) if (c == g_sl[i].lab && GetFocus() == g_sl[i].bar) {   // gamepad focus cue for a slider
             SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(0, 84, 153)); return (LRESULT)GetSysColorBrush(COLOR_BTNFACE); }
         if (lv >= 0) { SetBkMode(dc, TRANSPARENT); SetTextColor(dc, IsWindowEnabled(c) ? LvColor(lv) : RGB(170, 170, 170)); return (LRESULT)GetSysColorBrush(COLOR_BTNFACE); }
         SetBkMode(dc, TRANSPARENT); if (!IsWindowEnabled(c)) SetTextColor(dc, RGB(150, 150, 150)); return (LRESULT)GetSysColorBrush(COLOR_BTNFACE); }
     case WM_NOTIFY:
-        if (((NMHDR*)lp)->idFrom == ID_TAB && ((NMHDR*)lp)->code == TCN_SELCHANGE) { g_tab = (int)SendMessageW(h_tab, TCM_GETCURSEL, 0, 0); ApplyLayout(); }
+        if (((NMHDR*)lp)->idFrom == ID_TAB && ((NMHDR*)lp)->code == TCN_SELCHANGE) { g_tab = (int)SendMessageW(h_tab, TCM_GETCURSEL, 0, 0); ApplyLayout(); g_descCur = -1; SetWindowTextW(h_dText, L""); }
         return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }

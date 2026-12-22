@@ -2,6 +2,24 @@
 
 Builds are identified by the git commit in the launcher title bar. "Untested" means not yet played by the owner.
 
+## Unreleased (after v0.3.6 beta 3)
+
+Checked in a small stand-in program that runs the real renderer in the cloud, not yet in the game. Every item needs the owner's playtest.
+
+Fixed
+- **Fire, water, glow and leaf cards ignore the fog** (#4, #115, #82): the game draws them after the fog pass. They now take the same fog as what is behind them (`[fog] LateVolume=1`). The older boost keys could not work, because the game's own fog is zero before its start distance; they are now neutral and only used with `LateVolume=0`.
+- **Fog too heavy looking down**: density below the camera is capped (`[atmos] DownDensity=3.0`; it could reach 20 times).
+- **Hard water edge from above** (#104, part of #5): `[atmos] WaterFog` thickened the fog a second time over water and over characters, with a hard edge. Default is now 0.
+- **Exploded characters**: when the game deletes a shader and the driver hands out its number again, the renderer applied the old shader's state to the new one, so a character could be drawn with a world shader. Reproduced and fixed in the stand-in. Logged as `[ids]`.
+- **Portal and fire light** (#9, #84, #100): light from things drawn late was thrown away, glowed white instead of in its own colour, and included the invisible border of glow textures. Now in the right colour and tinted by the surface it falls on. `[emit] Enable` is still 0 by default; switch it on in F10 or the launcher.
+- **#134 did not compile** (missing forward declarations). Its changes are included here.
+- Changing settings in a running game now reaches every shader (shadow strength and light did not); `[shadows] MapScale` is only read at start; `snap.req` names are cleaned.
+
+Changed
+- **F10 panel** (#12, #79): 34 settings in seven groups, scrolls, larger text, On/Off switches, hold to repeat. Missing keys show the real default instead of the lowest value. Enter or F10 keeps the changes, Esc undoes them.
+- **Test tools in F10**: "Take comparison pictures" saves 12 pictures with one effect changed in each; "Record light changes" logs 15 seconds of picture colour next to the light values. Both go to `Screenshots\test_<time>\`. Meant for the cliff line (#103) and the slow brightness ramp (#5).
+- **Launcher**: short texts, one line of help, plain names, a smaller window, and a switch for portal and fire light. It re-reads the settings when it comes to the front, so it no longer overwrites changes made in F10.
+
 ## Unreleased (main after v0.3.5, up to 4a2ef95)
 
 - Launcher: simpler default window (quality presets, one performance readout, Play, and a Customise button). The controls moved into tabs (Effects, Light & shadow, Air & fog, Picture, Advanced); every setting is still there.

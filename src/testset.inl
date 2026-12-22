@@ -1,0 +1,70 @@
+// testset.inl - two test tools started from the F10 panel, for problems that a single screenshot cannot settle (#103 cliff line, #104 water edge, #5 light ramp).
+//  Comparison pictures: stands still, switches one effect at a time, waits until the temporal effects have settled and saves a PNG for each into
+//    Screenshots\test_<time>\. The effect whose picture lacks the fault is the cause. Settings are only changed in memory and reloaded from the ini at the end.
+//  Light log: 15 seconds of the picture's average colour (whole screen and centre) next to the light and fog values behind it, as light.csv in the same place.
+//    If the colour ramps while our values stand still, the ramp is the game's own brightness adaptation.
+static void ReloadAllConfig(); static void PushLiveUniforms();   // tyrender.cpp
+struct TestShot { const char* name; void (*apply)(); };
+static const TestShot kTestShots[] = {
+    {"01_as_set", [] {}},
+    {"02_no_contact_shading", [] { g_aoEnable = 0; }},
+    {"03_no_surface_relief", [] { g_tsLive = 0.0f; }},
+    {"04_no_shadows", [] { g_shStrength = g_shGrassStrength = 0.0f; g_ltShadowTint = 0; }},
+    {"05_no_shadow_slope_bias", [] { g_shPlane = 0; }},
+    {"06_bounce_light_flipped", [] { g_giEnable = !g_giEnable; }},
+    {"07_no_volumetric_fog", [] { g_atEnable = 0; }},
+    {"08_no_fog_on_late_draws", [] { g_lateVol = 0; }},
+    {"09_no_light_model", [] { g_ltEnable = 0; }},
+    {"10_no_final_pass", [] { g_fxEnable = 0; }},
+    {"11_portal_light_flipped", [] { g_emitEnable = !g_emitEnable; }},
+    {"12_original_game", [] { g_abOff = true; g_tsLive = 0.0f; }},
+};
+static const int kTestShotN = (int)(sizeof kTestShots / sizeof kTestShots[0]), kTestSettle = 45;   // frames: TAA, AO and GI history
+static int g_testIdx = -1, g_testWait; static float g_testLive = 1.0f; static char g_testDir[MAX_PATH];
+static FILE* g_llFile; static ULONGLONG g_llStart;
+static bool TestSetBusy() { return g_testIdx >= 0; }
+static void TestDir() {
+    SYSTEMTIME st; GetLocalTime(&st); char d[MAX_PATH]; snprintf(d, sizeof d, "%sScreenshots", g_dir); CreateDirectoryA(d, nullptr);
+    snprintf(g_testDir, sizeof g_testDir, "%s\\test_%04d%02d%02d-%02d%02d%02d", d, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond); CreateDirectoryA(g_testDir, nullptr);
+    char a[MAX_PATH], b[MAX_PATH]; snprintf(a, sizeof a, "%styrender.ini", g_dir); snprintf(b, sizeof b, "%s\\tyrender.ini", g_testDir); CopyFileA(a, b, FALSE);
+}
+static void TestTitle(HDC dc, const char* msg) {   // progress in the window title, restored by ABShotFrame
+    HWND w = WindowFromDC(dc); if (!w) return;
+    if (!g_shotTitleUntil) { g_shotWnd = w; GetWindowTextA(w, g_shotTitle, sizeof g_shotTitle); }
+    char t[320]; snprintf(t, sizeof t, "%s  |  %s", g_shotTitle, msg); SetWindowTextA(w, t); g_shotTitleUntil = GetTickCount64() + 4000;
+}
+static void TestSetStart() { if (TestSetBusy() || g_shotPhase) return; TestDir(); g_testLive = g_tsLive; g_testIdx = 0; g_testWait = kTestSettle; logf("[test] comparison pictures: %s", LogPath(g_testDir).c_str()); SessEvent("comparison pictures started"); }
+static void LightLogStart() {
+    if (g_llFile || TestSetBusy()) return; TestDir(); char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\light.csv", g_testDir);
+    g_llFile = fopen(p, "w"); g_llStart = GetTickCount64(); if (!g_llFile) return;
+    fprintf(g_llFile, "ms,frame,scr_r,scr_g,scr_b,mid_r,mid_g,mid_b,fog_r,fog_g,fog_b,sky_r,sky_g,sky_b,sun_x,sun_y,sun_z,fogc_x,fogc_y,fogc_z,cam_x,cam_y,cam_z\n");
+    logf("[test] light log: %s", LogPath(g_testDir).c_str()); SessEvent("light log started");
+}
+// Once per frame, after the frame is drawn and before the panel and the swap.
+static void TestSetFrame(HDC dc) {
+    if (g_llFile && g_frame % 6 == 0) {
+        int w = 0, h = 0; std::string px;
+        if (ShotReadFrame(dc, w, h, px)) {
+            double a[3] = {0, 0, 0}, m[3] = {0, 0, 0}; int na = 0, nm = 0;
+            for (int y = 0; y < h; y += 8) for (int x = 0; x < w; x += 8) { const unsigned char* q = (const unsigned char*)&px[((size_t)y * w + x) * 3]; bool mid = abs(x - w / 2) < w / 12 && abs(y - h / 2) < h / 8;
+                for (int c = 0; c < 3; c++) { a[c] += q[2 - c]; if (mid) m[c] += q[2 - c]; } na++; nm += mid; }
+            fprintf(g_llFile, "%u,%u,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.4f,%.4f,%.1f,%.1f,%.1f,%.1f\n", (unsigned)(GetTickCount64() - g_llStart), g_frame, a[0] / na, a[1] / na, a[2] / na, m[0] / nm, m[1] / nm, m[2] / nm,
+                g_fogColour[0], g_fogColour[1], g_fogColour[2], g_ltSky[0], g_ltSky[1], g_ltSky[2], g_pbrSun[0], g_pbrSun[1], g_pbrSun[2], g_fogC[0], g_fogC[1], g_fogC[2], g_pbrCam[0], g_pbrCam[1], g_pbrCam[2]);
+        }
+        if (GetTickCount64() - g_llStart > 15000) { fclose(g_llFile); g_llFile = nullptr; TestTitle(dc, "light log saved"); logf("[test] light log done"); }
+        else TestTitle(dc, "recording light changes, walk into and out of the water");
+    }
+    if (!TestSetBusy()) return;
+    if (g_testWait == kTestSettle) {   // values from the ini, then this picture's one change
+        ReloadAllConfig(); g_abOff = false; g_tsLive = g_testLive; kTestShots[g_testIdx].apply(); PushLiveUniforms();
+        char t[96]; snprintf(t, sizeof t, "picture %d of %d, please stand still", g_testIdx + 1, kTestShotN); TestTitle(dc, t);
+    }
+    if (g_testWait-- > 0) return;
+    int w = 0, h = 0; std::string px; char out[MAX_PATH]; snprintf(out, sizeof out, "%s\\%s.png", g_testDir, kTestShots[g_testIdx].name);
+    bool ok = ShotReadFrame(dc, w, h, px) && ShotWritePng(out, w, h, px);
+    logf("[test] %s %s cam=%.0f,%.0f,%.0f", kTestShots[g_testIdx].name, ok ? "saved" : "FAILED", g_pbrCam[0], g_pbrCam[1], g_pbrCam[2]);
+    g_testWait = kTestSettle;
+    if (++g_testIdx < kTestShotN) return;
+    g_testIdx = -1; ReloadAllConfig(); g_abOff = false; g_tsLive = g_testLive; PushLiveUniforms();
+    TestTitle(dc, "comparison pictures saved"); logf("[test] done"); SessEvent("comparison pictures done");
+}
