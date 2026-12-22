@@ -18,6 +18,9 @@ Fixed
 - **#134 did not compile** (missing forward declarations). Its changes are included here.
 - Changing settings in a running game now reaches every shader (shadow strength and light did not); `[shadows] MapScale` is only read at start; `snap.req` names are cleaned, and it includes the F10 panel when that is open. With portal light on, the log names every texture that throws light.
 
+Added
+- **Textures sorted by the game's own drawing**: textures missing from the list light their surroundings when the game draws them additively (`[emit] AutoUntagged=1`, only with portal light on). `[tex] UseLog=1` writes `tyrender\texture_use.csv`: how the game draws every texture next to its tags. Off by default.
+
 Changed
 - **F10 panel** (#12, #79): 34 settings in seven groups, scrolls, larger text, On/Off switches, hold to repeat. Missing keys show the real default instead of the lowest value. Enter or F10 keeps the changes, Esc undoes them.
 - **Test tools in F10**: "Take comparison pictures" saves 12 pictures with one effect changed in each; "Record light changes" logs 15 seconds of picture colour next to the light values. Both go to `Screenshots\test_<time>\`. Meant for the cliff line (#103) and the slow brightness ramp (#5).

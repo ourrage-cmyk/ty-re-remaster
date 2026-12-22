@@ -10,6 +10,7 @@
 #include <algorithm>
 #include "tex_tags.inc"
 enum { TF_KNOWN = 1, TF_EMISSIVE = 2, TF_TRANSPARENT = 4, TF_CHARACTER = 8, TF_DECAL = 16, TF_WATER = 32, TF_NOLIGHT = 64 };   // TF_DECAL: named in ini [decal] Names (not a CSV tag). TF_WATER: file name contains "water" (ini [fog] WaterBoost). TF_NOLIGHT: glows but is no light source (ini [emit] SkipNames)
+static int g_texUseLog;   // [tex] UseLog, texuse.inl
 static int g_texEnable = 1, g_texDebug = 0, g_texSkinTags = 1, g_texLogUnknown = 0;   // g_texLogUnknown: ini [tex] LogUnknown (default 0): draws per untagged texture, by name, every 600 frames
 static const GLuint kTexProgs = 8192;
 static GLint g_progTyTexLoc[kTexProgs]; static float g_progTyTexLast[kTexProgs];   // per program: tyTex uniform location, last value (g_progDiffUnit = albedo sampler unit, in tyrender.cpp)
@@ -67,6 +68,7 @@ static void LoadTexTags() {
     char ini[MAX_PATH]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
     g_texEnable = GetPrivateProfileIntA("tex", "Enable", 1, ini); g_texDebug = GetPrivateProfileIntA("tex", "Debug", 0, ini);
     g_texLogUnknown = g_texEnable && GetPrivateProfileIntA("tex", "LogUnknown", 0, ini);
+    g_texUseLog = g_texEnable && GetPrivateProfileIntA("tex", "UseLog", 0, ini);
     g_spillLog = g_texEnable && GetPrivateProfileIntA("spill", "LogEmitters", 0, ini);   // #9 step 1: log additive draws per texture (every 600 frames)
     g_texSkinTags = g_texEnable && GetPrivateProfileIntA("tex", "SkinnedByTag", 1, ini);   // skinned shaders get the detail code too; tags switch it per draw
     for (unsigned i = 0; i < kTexProgs; i++) g_progTyTexLoc[i] = g_progTyWaterLoc[i] = g_progTyDecalLoc[i] = -1;

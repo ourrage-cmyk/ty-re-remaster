@@ -11,7 +11,7 @@
 // the light multiply, which is only the albedo when the stock light line is present.
 #include <cstdio>
 
-static int g_emitEnable = 0, g_emitMax = 16, g_emitComp = 0; static float g_emitStrength = 1.0f, g_emitRadius = 12.0f, g_emitSpread = 1.0f;
+static int g_emitEnable = 0, g_emitMax = 16, g_emitComp = 0, g_emitAuto = 1; static float g_emitStrength = 1.0f, g_emitRadius = 12.0f, g_emitSpread = 1.0f;
 static GLuint g_emitFbo, g_emitVao, g_emitTex[2], g_emitProgBlur, g_emitProgComp, g_emitProgDepth; static int g_emitW, g_emitH; static bool g_emitInitFail;
 static GLuint g_emitDepthFull, g_emitDepthHalf; static int g_emitFullW, g_emitFullH;   // full-res copy of the scene depth; half-res depth of the emission buffer
 static unsigned g_emitFrame, g_emitCount, g_emitComposed; static bool g_emitCleared, g_emitActive;
@@ -36,6 +36,7 @@ static void LoadEmitConfig() {
     GetPrivateProfileStringA("emit", "Radius", "12", b, sizeof b, ini); g_emitRadius = (float)atof(b);
     GetPrivateProfileStringA("emit", "Spread", "2.0", b, sizeof b, ini); g_emitSpread = (float)atof(b); if (!(g_emitSpread >= 0.25f)) g_emitSpread = 0.25f; if (g_emitSpread > 4.0f) g_emitSpread = 4.0f;
     g_emitComp = GetPrivateProfileIntA("emit", "Compensate", 0, ini);
+    g_emitAuto = GetPrivateProfileIntA("emit", "AutoUntagged", 1, ini);
     if (g_emitMax < 0) g_emitMax = 0;
     // The location table is filled at link time (EmitOnLink) and must survive a live reload: programs linked before the reload never link again.
     static bool locInit = false;
@@ -150,8 +151,11 @@ static void EmitSyncFrame() {
 static void EmitQBegin() {
     g_emitDrawOrd = -1;
     if (!g_emitEnable || g_abOff || g_emitActive || !g_emitW || g_curFBO != 0 || g_fxDoneFrame == g_frame /* HUD */ || !g_curProg || g_curProg >= 8192 || !g_texEnable) return;
-    if (!MatPolicy(g_bound2D[g_progDiffUnit[g_curProg] & 31]).emissive || g_progTyEmitLoc[g_curProg] < 0) return;
-    if (TexFlags(g_bound2D[g_progDiffUnit[g_curProg] & 31]) & TF_NOLIGHT) return;   // sky and reflection maps: tagged as glowing, but no lamp
+    GLuint emTex = g_bound2D[g_progDiffUnit[g_curProg] & 31];
+    // Not in the owner's list (146 effect textures: fire, sparks): the game's own draw decides, additive = it adds light. Costs nothing: the blend state is known.
+    bool autoEmit = g_emitAuto && MatClass(emTex) == MC_UNKNOWN && g_blendOn && g_blendD == 1 && g_texNameById.count(emTex);
+    if ((!autoEmit && !MatPolicy(emTex).emissive) || g_progTyEmitLoc[g_curProg] < 0) return;
+    if (TexFlags(emTex) & TF_NOLIGHT) return;   // sky and reflection maps: tagged as glowing, but no lamp
     EmitSyncFrame();
     if (g_emitOrd >= kEmitOrdMax) return;
     int k = g_emitOrd++; g_emitDrawOrd = k;

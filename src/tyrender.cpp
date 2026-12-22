@@ -268,6 +268,7 @@ HOOK(void, glViewport, (GLint x, GLint y, GLsizei w, GLsizei h)) {
     if (g_shPatch && g_shMapScale > 1 && g_curFBO != 0 && w == 2048 && h == 2048) { w *= g_shMapScale; h *= g_shMapScale; }   // shadow pass into enlarged map
     CAP("glViewport %d %d %d %d", x, y, w, h); o_glViewport(x, y, w, h);
 }
+static void TexUseDraw(GLsizei n); static void TexUseShader(GLuint s, const std::string& src); static void TexUseReport();   // texuse.inl
 static bool g_blendOn = false; static GLenum g_blendS = 1, g_blendD = 0;   // last glBlendFunc (#9 spill log: additive draws)
 static unsigned g_activeUnit; static GLuint g_bound2D[32];   // texture id bound to GL_TEXTURE_2D per unit (to name RT allocations)
 HOOK(void, glBindTexture, (GLenum t, GLuint tex)) { if (t == 0x0DE1 && g_activeUnit < 32) g_bound2D[g_activeUnit] = tex; CAP("glBindTexture %#x %u", t, tex); o_glBindTexture(t, tex); }
@@ -277,11 +278,11 @@ HOOK(void, glDisable, (GLenum c)) { if (c == 0x0BE2) g_blendOn = false; CAP("glD
 HOOK(void, glBlendFunc, (GLenum s, GLenum d)) { CAP("glBlendFunc %#x %#x", s, d); g_blendS = s; g_blendD = d; o_glBlendFunc(s, d); }
 HOOK(void, glDepthMask, (GLboolean f)) { CAP("glDepthMask %d", f); o_glDepthMask(f); }
 HOOK(void, glColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) { CAP("glColorMask %d%d%d%d", r, g, b, a); o_glColorMask(r, g, b, a); }
-HOOK(void, glDrawElements, (GLenum m, GLsizei n, GLenum t, const GLvoid* idx)) { g_draws++; TexDrawPrep(); SpillLogDraw(); FogDiagDraw();
+HOOK(void, glDrawElements, (GLenum m, GLsizei n, GLenum t, const GLvoid* idx)) { g_draws++; TexDrawPrep(); TexUseDraw(n); SpillLogDraw(); FogDiagDraw();
     if (g_curProgTess) { if (m != 4) { g_tessBadDrawsExt++; return; } TessPatchMode(); m = 0x000E; }   // tessellated programs only accept GL_PATCHES
     bool lateFog = LateFogBegin("elements");   // after the early return above, so a boost can never outlive its draw
     for (int k = 0; k < 2; k++) if (g_pendingShadowUnit[k] >= 0) { if (g_pendingShadowUnit[k] < 32) g_shadowTex[k] = g_bound2D[g_pendingShadowUnit[k]]; g_pendingShadowUnit[k] = -1; } bool zFix = SeeThruDepthBegin(); CAP("glDrawElements %#x n=%d", m, n); EmitQBegin(); o_glDrawElements(m, n, t, idx); EmitQEnd(); if (zFix) SeeThruDepthEnd(); if (lateFog) LateFogEnd(); if (GIMaskBegin()) { o_glDrawElements(m, n, t, idx); GIMaskEnd(); } if (EmitBegin()) { o_glDrawElements(m, n, t, idx); EmitEnd(); } }
-HOOK(void, glDrawArrays, (GLenum m, GLint f, GLsizei n)) { g_draws++; TexDrawPrep();
+HOOK(void, glDrawArrays, (GLenum m, GLint f, GLsizei n)) { g_draws++; TexDrawPrep(); TexUseDraw(n);
     if (g_curProgTess) { if (m != 4) { g_tessBadDrawsExt++; return; } TessPatchMode(); m = 0x000E; } CAP("glDrawArrays %#x first=%d n=%d", m, f, n); bool lateFog = LateFogBegin("arrays"); EmitQBegin(); o_glDrawArrays(m, f, n); EmitQEnd(); if (lateFog) LateFogEnd(); if (GIMaskBegin()) { o_glDrawArrays(m, f, n); GIMaskEnd(); } if (EmitBegin()) { o_glDrawArrays(m, f, n); EmitEnd(); } }
 HOOK(void, glTexImage2D, (GLenum t, GLint lvl, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum fmt, GLenum ty, const GLvoid* px)) {
     // enlarge the 2048^2 cascade shadow maps (texel size is read from textureSize() in patched shaders)
@@ -386,6 +387,7 @@ HOOK(void, glShaderSource, (GLuint s, GLsizei count, const GLchar* const* str, c
         snprintf(path, sizeof path, "%styrender\\dump\\%08x.%s.glsl", g_dir, h, ext);
         if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) { FILE* f = fopen(path, "wb"); if (f) { fwrite(src.data(), 1, src.size(), f); fclose(f); } }
     }
+    TexUseShader(s, src);
     std::string ov;
     snprintf(path, sizeof path, "%styrender\\override\\%08x.glsl", g_dir, h);
     bool useOv = g_overrideShaders && ReadFileStr(path, ov);
@@ -566,6 +568,7 @@ static void Snapshot(HDC dc) {
 #include "emit.inl"
 #include "tess.inl"
 #include "pbr.inl"
+#include "texuse.inl"
 #include "light.inl"
 #include "debugcam.inl"
 #include "sesslog.inl"
@@ -653,7 +656,7 @@ static BOOL WINAPI h_SwapBuffers(HDC dc) {
         if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { DeleteFileA(p); ReloadAllConfig(); LoadShotConfig(); LoadOverlayConfig(); PushLiveUniforms();
             logf("[cfg] reloaded all"); SessIniCheck("reload"); }
     }   // poll the trigger file every 8 frames
-    TexReport();
+    TexReport(); TexUseReport();
     GProf(9);                                      // GPU timestamp: end of this frame's commands (before present, so vsync waits are not counted)
     ABShotFrame(dc);                               // A/B hotkey (abshot.inl): reads the frame just drawn, F11 by default
     TestSetFrame(dc);                              // comparison pictures and light log (testset.inl), started from the panel
