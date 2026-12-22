@@ -56,8 +56,8 @@ static bool EmitRewriteFS(std::string& s) {
     // without it an orange flame on a white texture threw white light, and a faded-out card still threw light at full strength.
     if (lit != std::string::npos && s.find(kLit, lit + 1) == std::string::npos) s.insert(lit, PbrDefine(s, "LIT", 1) ? "vec4 tyEmAlb = diffuseColour;\n  " : "vec4 tyEmAlb = diffuseColour * light;\n  ");
     else lit = std::string::npos;
-    ReplaceAll(s, kOut, lit != std::string::npos ? "if (tyEmit > 0.5) FINAL_COLOR = vec4(tyEmAlb.rgb, clamp(diffuseColour.a, 0.0, 1.0)); else FINAL_COLOR = diffuseColour;"
-                                                 : "vec4 tyEmAlb = diffuseColour;\n  if (tyEmit > 0.5) FINAL_COLOR = vec4(tyEmAlb.rgb, clamp(diffuseColour.a, 0.0, 1.0)); else FINAL_COLOR = diffuseColour;");
+    ReplaceAll(s, kOut, lit != std::string::npos ? "if (tyEmit > 0.5) FINAL_COLOR = vec4(clamp(tyEmAlb.rgb, 0.0, 1.0), clamp(diffuseColour.a, 0.0, 1.0)); else FINAL_COLOR = diffuseColour;"
+                                                 : "vec4 tyEmAlb = diffuseColour;\n  if (tyEmit > 0.5) FINAL_COLOR = vec4(clamp(tyEmAlb.rgb, 0.0, 1.0), clamp(diffuseColour.a, 0.0, 1.0)); else FINAL_COLOR = diffuseColour;");
     s.insert(s.rfind("void main"), "uniform float tyEmit;\n");
     return true;
 }
@@ -74,7 +74,8 @@ void main() {
   c += (texture(u_src, uv + 2.0 * u_dir) + texture(u_src, uv - 2.0 * u_dir)) * 0.1216216;
   c += (texture(u_src, uv + 3.0 * u_dir) + texture(u_src, uv - 3.0 * u_dir)) * 0.0540540;
   c += (texture(u_src, uv + 4.0 * u_dir) + texture(u_src, uv - 4.0 * u_dir)) * 0.0162162;
-  o = c;
+  if (!(dot(c, vec4(1.0)) < 1e6)) c = vec4(0.0);   // one bad pixel (inf or NaN) would spread into a white block
+  o = clamp(c, 0.0, 8.0);
 }
 )";
 static const char* kEmitComp = R"(#version 330
@@ -82,6 +83,7 @@ in vec2 uv; out vec4 o;
 uniform sampler2D u_em; uniform float u_strength; uniform sampler2D u_scene; uniform float u_haveScene;
 void main() {   // light falls on what is there: the surface colour decides how much comes back, only a faint halo stays in the air
   vec3 e = texture(u_em, uv).rgb * u_strength;
+  e /= 1.0 + max(e.r, max(e.g, e.b));            // many overlapping cards add up: approach full light instead of burning out to white
   if (u_haveScene > 0.5) e *= texture(u_scene, uv).rgb * 1.6 + 0.12;
   o = vec4(e, 1.0);
 }

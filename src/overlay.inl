@@ -314,9 +314,36 @@ static void OvDraw(HDC dc) {
 // Windows treats F10 (and a lone Alt) as "open the window menu": DefWindowProc then sits in its own menu loop and the game draws nothing until the key is
 // pressed again. The game window has no menu, so both are dropped here. Alt+F4 and Alt+Space keep working. GetAsyncKeyState still sees the key.
 static WNDPROC g_ovOldProc; static bool g_ovWndUni;
+// While the panel is open its keys must not reach the game as well: Esc also opened the pause menu, arrows moved Ty. Only presses are held back, releases
+// always pass, so no key can get stuck. The block ends when the key that closed the panel is up again.
+static volatile bool g_ovBlockKeys;
+static bool OvIsPanelKey(int vk) { return vk == VK_UP || vk == VK_DOWN || vk == VK_LEFT || vk == VK_RIGHT || vk == VK_RETURN || vk == VK_ESCAPE || vk == g_ovVk; }
+static void OvUpdateBlock() {
+    if (g_ovOpen) { g_ovBlockKeys = true; return; }
+    if (!g_ovBlockKeys) return;
+    const int k[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE}; for (int v : k) if (GetAsyncKeyState(v) & 0x8000) return;
+    g_ovBlockKeys = false;
+}
+// the same for a game that polls the keyboard (only the game's own imports are redirected; this DLL still sees the real state)
+static SHORT(WINAPI* o_GetAsyncKeyState)(int); static SHORT(WINAPI* o_GetKeyState)(int); static BOOL(WINAPI* o_GetKeyboardState)(PBYTE);
+static SHORT WINAPI h_GetAsyncKeyState(int vk) { return g_ovBlockKeys && OvIsPanelKey(vk) ? 0 : o_GetAsyncKeyState(vk); }
+static SHORT WINAPI h_GetKeyState(int vk) { return g_ovBlockKeys && OvIsPanelKey(vk) ? 0 : o_GetKeyState(vk); }
+static BOOL WINAPI h_GetKeyboardState(PBYTE s) { BOOL r = o_GetKeyboardState(s); if (r && g_ovBlockKeys) for (int v = 0; v < 256; v++) if (OvIsPanelKey(v)) s[v] = 0; return r; }
+static void OvInstallInput(HMODULE exe) {
+    PatchIAT(exe, "USER32.dll", "GetAsyncKeyState", (void*)h_GetAsyncKeyState, (void**)&o_GetAsyncKeyState);
+    PatchIAT(exe, "USER32.dll", "GetKeyState", (void*)h_GetKeyState, (void**)&o_GetKeyState);
+    PatchIAT(exe, "USER32.dll", "GetKeyboardState", (void*)h_GetKeyboardState, (void**)&o_GetKeyboardState);
+}
 static LRESULT CALLBACK OvWndProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     if ((m == WM_SYSKEYDOWN || m == WM_SYSKEYUP) && wp == VK_F10) return 0;
     if (m == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_KEYMENU && lp == 0) return 0;
+    if (g_ovBlockKeys && m == WM_KEYDOWN && OvIsPanelKey((int)wp)) return 0;
+    if (g_ovBlockKeys && m == WM_CHAR && (wp == VK_ESCAPE || wp == VK_RETURN)) return 0;
+    if (g_ovBlockKeys && m == WM_INPUT) {
+        RAWINPUT ri; UINT sz = sizeof ri;
+        if (GetRawInputData((HRAWINPUT)lp, RID_INPUT, &ri, &sz, sizeof(RAWINPUTHEADER)) != (UINT)-1 && ri.header.dwType == RIM_TYPEKEYBOARD && !(ri.data.keyboard.Flags & RI_KEY_BREAK) && OvIsPanelKey(ri.data.keyboard.VKey))
+            return g_ovWndUni ? DefWindowProcW(w, m, wp, lp) : DefWindowProcA(w, m, wp, lp);
+    }
     return g_ovWndUni ? CallWindowProcW(g_ovOldProc, w, m, wp, lp) : CallWindowProcA(g_ovOldProc, w, m, wp, lp);
 }
 static void OvHookWindow(HWND w) {
@@ -332,7 +359,7 @@ static void OvHookWindow(HWND w) {
 // Keys are read while the game window is in front, once per frame before the swap. A held arrow key repeats.
 static void OverlayFrame(HDC dc) {
     if (TestSetBusy()) return;                     // the pictures must not show the panel
-    if (!g_ovVk) { if (g_ovOpen) OvRevertAndClose(); return; }
+    if (!g_ovVk) { if (g_ovOpen) OvRevertAndClose(); OvUpdateBlock(); return; }
     HWND wnd = WindowFromDC(dc); OvHookWindow(wnd);
     bool front = wnd && GetForegroundWindow() == wnd; ULONGLONG now = GetTickCount64();
     auto edge = [&](int idx, int vk, bool repeat) {
@@ -355,6 +382,7 @@ static void OverlayFrame(HDC dc) {
             if (!act && rt) OvSetVal(g_ovSel, g_ovVal[g_ovSel] + it.step);
         }
     }
+    OvUpdateBlock();
     if (g_ovOpen) {
         OvDraw(dc);
         static int frames; if (++frames == 1 || frames == 120) logf("[overlay] drawn frame %d (front=%d)", frames, (int)front);

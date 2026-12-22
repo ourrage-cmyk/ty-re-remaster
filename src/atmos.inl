@@ -41,22 +41,31 @@ void main() {
   vec3 col = texture(u_color, uv).rgb;
   float d = texture(u_depth, uv).r;
   vec3 P = WorldPos(uv);
-  // contact shadows: short screen-space march toward the sun; only darkens pixels the shadow map considers lit
+  // contact shadows: short screen-space march toward the sun; only darkens pixels the shadow map considers lit.
+  // Only surfaces that face the sun: on a face turned away, the shadow-map test (taken 3 units toward the sun) already escapes the rock next to an edge, and the
+  // march then hit the rock itself, a thin dark line along every such corner (#103). The bias grows with the size of a pixel, so far slopes do not shade themselves.
   if (u_mode != 1 && u_contact > 0.0 && d < 0.99999) {
-    float vis0 = SunVis(P + u_sunDir * 3.0);
-    if (vis0 > 0.5) {
+    float camD = distance(P, u_cam);
+    float fade = 1.0 - smoothstep(2000.0, 6000.0, camD);
+    if (fade > 0.0) {
+      vec2 px = 1.0 / u_fullSize;
+      vec3 l = WorldPos(uv - vec2(px.x, 0.0)), r = WorldPos(uv + vec2(px.x, 0.0)), b = WorldPos(uv - vec2(0.0, px.y)), t = WorldPos(uv + vec2(0.0, px.y));
+      vec3 dx = distance(l, P) < distance(r, P) ? P - l : r - P, dy = distance(b, P) < distance(t, P) ? P - b : t - P;
+      fade *= smoothstep(0.05, 0.25, dot(normalize(cross(dx, dy) + 1e-9), u_sunDir));
+    }
+    if (fade > 0.0 && SunVis(P + u_sunDir * 3.0) > 0.5) {
       float occ = 0.0, jit = fract(IGN(gl_FragCoord.xy + 31.0) + u_frameNoise);
-      float camD = distance(P, u_cam);
+      float bias = max(0.5, 4.0 * camD / (length(vec3(u_VP[0][1], u_VP[1][1], u_VP[2][1])) * u_fullSize.y));   // two pixels wide at this distance
+      vec4 c0 = u_VP * vec4(P, 1.0), c1 = u_VP * vec4(u_sunDir * u_contactLen, 0.0), rowW = vec4(u_invVP[0][3], u_invVP[1][3], u_invVP[2][3], u_invVP[3][3]);
       for (int i = 1; i <= 12; i++) {
-        vec3 Q = P + u_sunDir * (u_contactLen * (float(i) - jit) / 12.0);
-        vec4 c = u_VP * vec4(Q, 1.0); vec2 q = c.xy / c.w * 0.5 + 0.5;
+        vec4 c = c0 + c1 * ((float(i) - jit) / 12.0); vec2 q = c.xy / c.w * 0.5 + 0.5;
         if (c.w <= 0.0 || any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) break;
-        float sceneD = distance(WorldPos(q), u_cam), rayD = distance(Q, u_cam);
-        float dz = rayD - sceneD;                               // > 0: something is in front of the ray point
+        float qd = textureLod(u_depth, q, 0.0).r;
+        float dz = c.w - 1.0 / dot(rowW, vec4(q * 2.0 - 1.0, u_zMode == 0 ? qd * 2.0 - 1.0 : qd, 1.0));   // view depths; > 0: something is in front of the ray point
         // only a THIN depth window counts as an occluder (otherwise everything in front of the ray -> long streaks behind grass/trees)
-        if (dz > 0.5 && dz < u_contactThick) { occ = (1.0 - float(i) / 13.0); break; }
+        if (dz > bias && dz < bias + u_contactThick) { occ = (1.0 - float(i) / 13.0); break; }
       }
-      col *= 1.0 - u_contact * occ * (1.0 - smoothstep(2000.0, 6000.0, camD));
+      col *= 1.0 - u_contact * occ * fade;
     }
   }
   if (u_mode == 3) {              // froxel volume: one trilinear lookup by (screen uv, radial distance)

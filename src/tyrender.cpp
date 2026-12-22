@@ -723,7 +723,7 @@ static void Install() {
     IAT_GL(glTexImage2D); IAT_GL(glCopyTexImage2D); IAT_GL(glReadPixels); IAT_GL(glGetString);
     IAT_GL(wglGetProcAddress); IAT_GL(wglCreateContext); IAT_GL(wglMakeCurrent);
     PatchIAT(exe, "GDI32.dll", "SwapBuffers", (void*)h_SwapBuffers, (void**)&o_SwapBuffers);
-    TexInstallHooks(exe);
+    TexInstallHooks(exe); OvInstallInput(exe);
 }
 
 // Dummy export so a patched TY.exe can import tyrender.dll (SRC\tyrender\patch_imports.ps1)

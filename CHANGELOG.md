@@ -13,6 +13,9 @@ Fixed
 - **Exploded characters**: when the game deletes a shader and the driver hands out its number again, the renderer applied the old shader's state to the new one, so a character could be drawn with a world shader. Reproduced and fixed in the stand-in. Logged as `[ids]`.
 - **Portal and fire light** (#9, #84, #100): light from things drawn late was thrown away, glowed white instead of in its own colour, and included the invisible border of glow textures. Now in the right colour and tinted by the surface it falls on. `[emit] Enable` is still 0 by default; switch it on in F10 or the launcher.
 - **F10 froze the game**: Windows took F10 as its window-menu key and the game drew nothing until the next key press. The key no longer reaches Windows. Seen on the PC, reproduced and fixed in the stand-in.
+- **Dark line on cliff corners** (#103): it came from the contact shadows, which shaded surfaces turned away from the sun. They now only act on sun-facing surfaces, skip everything beyond their range, and do less work per pixel.
+- **Esc in the F10 panel opened the pause menu**, and the arrows moved Ty: the game no longer sees the panel's keys while it is open.
+- Portal light can no longer burn out to white, and one bad pixel can no longer spread into a block.
 - Nine shadow-only shaders logged a failed fog rewrite (AMD: `finalColor` undeclared). They have no colour to fog and are now left alone; nothing was visibly wrong.
 - **Portal light flooded the sky**: the sky and the levels' reflection maps are tagged emissive, so with portal light on they acted as lamps and, being the largest, pushed the real ones out. They no longer light anything (`[emit] SkipNames`). Suspected cause of the coloured glow seen on the PC; not yet re-checked there.
 - **#134 did not compile** (missing forward declarations). Its changes are included here.
