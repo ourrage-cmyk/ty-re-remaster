@@ -643,6 +643,16 @@ static void PushLiveUniforms() {   // per-program values are otherwise pushed on
     ABRepush();
 }
 
+// The game is a 32-bit process: 2 GB of address space (4 GB with the large-address flag) for the game, its textures and the graphics driver together.
+// When it runs out the driver fails quietly: a mesh buffer is not filled (exploded characters, missing grass) or the driver crashes on a draw.
+static void LogMemory(const char* when) {
+    MEMORY_BASIC_INFORMATION mi; size_t used = 0, freeAll = 0, best = 0; SYSTEM_INFO si; GetSystemInfo(&si);
+    for (BYTE* p = (BYTE*)si.lpMinimumApplicationAddress; p < (BYTE*)si.lpMaximumApplicationAddress && VirtualQuery(p, &mi, sizeof mi); ) {
+        if (mi.State == MEM_FREE) { freeAll += mi.RegionSize; if (mi.RegionSize > best) best = mi.RegionSize; } else used += mi.RegionSize;
+        BYTE* n = (BYTE*)mi.BaseAddress + mi.RegionSize; if (n <= p) break; p = n;
+    }
+    logf("[mem] %s: address space used %u MB, free %u MB, largest free block %u MB%s", when, (unsigned)(used >> 20), (unsigned)(freeAll >> 20), (unsigned)(best >> 20), best < (64u << 20) ? "  <-- NEARLY FULL" : "");
+}
 typedef BOOL(WINAPI* SwapBuffers_t)(HDC);
 static SwapBuffers_t o_SwapBuffers;
 static BOOL WINAPI h_SwapBuffers(HDC dc) {
@@ -668,11 +678,12 @@ static BOOL WINAPI h_SwapBuffers(HDC dc) {
     g_frame++;
     UpdateJitter();
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    if (g_frame == 120) LogMemory("menu");
     if (g_frame == 1) g_lastReport = now;
     else if (g_frame % 600 == 0) {
         double ms = (now.QuadPart - g_lastReport.QuadPart) * 1000.0 / g_qpf.QuadPart / 600.0;
         logf("[frame %u] avg %.2f ms/frame (%.1f fps), draws last frame=%u, tess progs=%u, skipped non-triangle tess draws=%u", g_frame, ms, 1000.0 / ms, g_draws, (unsigned)g_tessProgs.size(), g_tessBadDrawsExt);
-        g_lastReport = now;
+        g_lastReport = now; LogMemory("running");
     }
     g_draws = 0;
     g_cap = (g_capFrame1 && g_frame == (unsigned)g_capFrame1) || (g_capFrame2 && g_frame == (unsigned)g_capFrame2);
@@ -747,6 +758,7 @@ static LONG WINAPI CrashVEH(EXCEPTION_POINTERS* e) {
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)addr, &m)) GetModuleFileNameA(m, mod, MAX_PATH);
     logf("!!! EXCEPTION %08lx at %p (%s +0x%lx) frame=%u stage=%s prog=%u tessProg=%d fbo=%u", code, addr, LogPath(mod).c_str(), (unsigned long)((BYTE*)addr - (BYTE*)m), g_frame, (const char*)g_lastStage, g_curProg, (int)g_curProgTess, g_curFBO);
     if (code == EXCEPTION_ACCESS_VIOLATION) logf("    access %s address %p", e->ExceptionRecord->ExceptionInformation[0] ? "write" : "read", (void*)e->ExceptionRecord->ExceptionInformation[1]);
+    LogMemory("at the crash");
     void* bt[24]; USHORT n = RtlCaptureStackBackTrace(0, 24, bt, nullptr);
     for (USHORT i = 0; i < n; i++) { HMODULE bm = nullptr; char bmod[MAX_PATH] = "?"; if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)bt[i], &bm)) GetModuleFileNameA(bm, bmod, MAX_PATH); logf("    #%u %p %s +0x%lx", i, bt[i], strrchr(bmod, '\\') ? strrchr(bmod, '\\') + 1 : bmod, (unsigned long)((BYTE*)bt[i] - (BYTE*)bm)); }
     SessCrash(code, mod, (unsigned long)((BYTE*)addr - (BYTE*)m));

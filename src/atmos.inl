@@ -37,6 +37,11 @@ float SunVis(vec3 X) {
   if (all(greaterThan(c, vec3(0.002))) && all(lessThan(c, vec3(0.998)))) return 1.0 - textureLod(u_sh2, c, 0.0);
   return 1.0;
 }
+bool SunKnown(vec3 X) {   // false outside both shadow maps, where SunVis has no data and always answers "lit"
+  if (u_haveSh == 0) return false;
+  vec3 a = (u_shVP1 * vec4(X, 1.0)).xyz, b = (u_shVP2 * vec4(X, 1.0)).xyz;
+  return (all(greaterThan(a, vec3(0.002))) && all(lessThan(a, vec3(0.998)))) || (all(greaterThan(b, vec3(0.002))) && all(lessThan(b, vec3(0.998))));
+}
 void main() {
   vec3 col = texture(u_color, uv).rgb;
   float d = texture(u_depth, uv).r;
@@ -53,7 +58,7 @@ void main() {
       vec3 dx = distance(l, P) < distance(r, P) ? P - l : r - P, dy = distance(b, P) < distance(t, P) ? P - b : t - P;
       fade *= smoothstep(0.05, 0.25, dot(normalize(cross(dx, dy) + 1e-9), u_sunDir));
     }
-    if (fade > 0.0 && SunVis(P + u_sunDir * 3.0) > 0.5) {
+    if (fade > 0.0 && SunKnown(P) && SunVis(P + u_sunDir * 3.0) > 0.5) {
       float occ = 0.0, jit = fract(IGN(gl_FragCoord.xy + 31.0) + u_frameNoise);
       float bias = max(0.5, 4.0 * camD / (length(vec3(u_VP[0][1], u_VP[1][1], u_VP[2][1])) * u_fullSize.y));   // two pixels wide at this distance
       vec4 c0 = u_VP * vec4(P, 1.0), c1 = u_VP * vec4(u_sunDir * u_contactLen, 0.0), rowW = vec4(u_invVP[0][3], u_invVP[1][3], u_invVP[2][3], u_invVP[3][3]);

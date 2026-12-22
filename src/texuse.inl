@@ -9,7 +9,7 @@ struct TexUse { unsigned draws, add, alpha, mul, opaque, aref, skin, lit, noZWri
 static std::map<std::string, TexUse> g_texUse;
 
 static void TexUseShader(GLuint s, const std::string& src) {
-    g_fsBits[s] = (uint8_t)((PbrDefine(src, "SKIN", 1) || src.find("boneMats") != std::string::npos ? TU_SKIN : 0) | (PbrDefine(src, "AREF", 1) ? TU_AREF : 0) | (PbrDefine(src, "LIT", 1) ? TU_LIT : 0));
+    g_fsBits[s] = (uint8_t)((PbrDefine(src, "SKIN", 1) ? TU_SKIN : 0) | (PbrDefine(src, "AREF", 1) ? TU_AREF : 0) | (PbrDefine(src, "LIT", 1) ? TU_LIT : 0));
 }
 static void TexUseDraw(GLsizei n) {
     if (!g_texUseLog || (g_frame & 15) || g_curFBO != 0 || g_fxDoneFrame == g_frame /* menus and HUD */ || !g_curProg || g_curProg >= 8192 || !LoadGX()) return;   // LoadGX: the menu draws before any effect has loaded the GL entry points
@@ -18,7 +18,7 @@ static void TexUseDraw(GLsizei n) {
     if (ps != g_progShaders.end()) for (GLuint s : ps->second) { auto b = g_fsBits.find(s); if (b != g_fsBits.end()) bits |= b->second; }
     TexUse& u = g_texUse[nm->second]; u.draws++; u.idx += (unsigned)n;
     int mode = LateBlendMode();
-    if (!g_blendOn) u.opaque++; else if (mode == LV_ADD) u.add++; else if (mode == LV_MUL || mode == LV_MUL2) u.mul++; else u.alpha++;
+    if (!g_blendOn || (g_blendS == 1 && g_blendD == 0)) u.opaque++; else if (mode == LV_ADD) u.add++; else if (mode == LV_MUL || mode == LV_MUL2) u.mul++; else u.alpha++;
     if (bits & TU_AREF) u.aref++;
     if (bits & TU_SKIN) u.skin++;
     if (bits & TU_LIT) u.lit++;
