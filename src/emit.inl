@@ -191,6 +191,10 @@ static bool EmitBegin() {
     EmitSyncFrame();
     if (g_emitCount >= (unsigned)g_emitMax) return false;
     g_emitCount++; g_emitActive = true;
+    {   // which textures throw light: one log line each, to find a wrongly tagged one from a player's log
+        static std::set<GLuint> seen; GLuint tex = g_bound2D[g_progDiffUnit[g_curProg] & 31];
+        if (seen.size() < 200 && seen.insert(tex).second) { auto it = g_texNameById.find(tex); logf("[emit] source %d: %s area=%u blend=%d %#x/%#x%s", k, it != g_texNameById.end() ? it->second.c_str() : "?", g_emitScore[k], (int)g_blendOn, g_blendS, g_blendD, g_sceneDepthFrame == g_frame ? " late" : ""); }
+    }
     gx.GetIntegerv(0x8CA6, &emS.fbo); gx.GetIntegerv(0x8CAA /*READ_FRAMEBUFFER_BINDING*/, &emS.readFbo); gx.GetIntegerv(0x0BA2, emS.vp); gx.GetIntegerv(0x85B5, &emS.vao); gx.GetIntegerv(0x8B8D, &emS.prog);
     gx.GetIntegerv(0x80C9, &emS.bs); gx.GetIntegerv(0x80C8, &emS.bd); gx.GetIntegerv(0x0B74 /*DEPTH_FUNC*/, &emS.depthFunc);
     gx.GetIntegerv(0x84E0, &emS.unit); o_glActiveTexture(0x84C0); gx.GetIntegerv(0x8069, &emS.tex0);

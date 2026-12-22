@@ -48,10 +48,18 @@ static bool LateVolSupported() {   // checked once: compute (the froxel volume) 
     }
     return ok == 1;
 }
+// Depth-only shaders (shadow casters) carry the engine's "#define FINAL_COLOR finalColor" but never declare or write the output: nothing to fog there.
+static bool LateFogUses(const std::string& s, const char* name) {   // true when name appears outside #define lines
+    for (size_t p = s.find(name); p != std::string::npos; p = s.find(name, p + 1)) {
+        size_t b = s.rfind('\n', p); b = s.find_first_not_of(" \t", b == std::string::npos ? 0 : b + 1);
+        if (s.compare(b, 7, "#define") != 0) return true;
+    }
+    return false;
+}
 // Last rewrite in the chain: the shader's own main is renamed and a new main applies the fog to whatever it wrote (works for early returns too).
 static bool LateFogRewriteFS(std::string& s) {
     if (!LateVolSupported() || s.find("tyFogVol") != std::string::npos || s.find("gl_FragData") != std::string::npos) return false;
-    const char* out = s.find("FINAL_COLOR") != std::string::npos ? "FINAL_COLOR" : s.find("gl_FragColor") != std::string::npos ? "gl_FragColor" : nullptr;
+    const char* out = LateFogUses(s, "FINAL_COLOR") ? "FINAL_COLOR" : LateFogUses(s, "gl_FragColor") ? "gl_FragColor" : nullptr;
     size_t m = s.rfind("void main"); if (!out || m == std::string::npos) return false;
     int ver = 110; size_t vp = s.find("#version"); if (vp != std::string::npos) sscanf(s.c_str() + vp + 8, "%d", &ver);
     s.replace(m, 9, "void tyMain0");

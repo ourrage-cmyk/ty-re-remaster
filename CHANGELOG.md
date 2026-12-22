@@ -12,8 +12,10 @@ Fixed
 - **Hard water edge from above** (#104, part of #5): `[atmos] WaterFog` thickened the fog a second time over water and over characters, with a hard edge. Default is now 0.
 - **Exploded characters**: when the game deletes a shader and the driver hands out its number again, the renderer applied the old shader's state to the new one, so a character could be drawn with a world shader. Reproduced and fixed in the stand-in. Logged as `[ids]`.
 - **Portal and fire light** (#9, #84, #100): light from things drawn late was thrown away, glowed white instead of in its own colour, and included the invisible border of glow textures. Now in the right colour and tinted by the surface it falls on. `[emit] Enable` is still 0 by default; switch it on in F10 or the launcher.
+- **F10 froze the game**: Windows took F10 as its window-menu key and the game drew nothing until the next key press. The key no longer reaches Windows. Seen on the PC, reproduced and fixed in the stand-in.
+- Nine shadow-only shaders logged a failed fog rewrite (AMD: `finalColor` undeclared). They have no colour to fog and are now left alone; nothing was visibly wrong.
 - **#134 did not compile** (missing forward declarations). Its changes are included here.
-- Changing settings in a running game now reaches every shader (shadow strength and light did not); `[shadows] MapScale` is only read at start; `snap.req` names are cleaned.
+- Changing settings in a running game now reaches every shader (shadow strength and light did not); `[shadows] MapScale` is only read at start; `snap.req` names are cleaned, and it includes the F10 panel when that is open. With portal light on, the log names every texture that throws light.
 
 Changed
 - **F10 panel** (#12, #79): 34 settings in seven groups, scrolls, larger text, On/Off switches, hold to repeat. Missing keys show the real default instead of the lowest value. Enter or F10 keeps the changes, Esc undoes them.

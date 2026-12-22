@@ -311,11 +311,29 @@ static void OvDraw(HDC dc) {
     if (dump) { OvDumpState("after draw"); dumped++; }
 }
 
+// Windows treats F10 (and a lone Alt) as "open the window menu": DefWindowProc then sits in its own menu loop and the game draws nothing until the key is
+// pressed again. The game window has no menu, so both are dropped here. Alt+F4 and Alt+Space keep working. GetAsyncKeyState still sees the key.
+static WNDPROC g_ovOldProc; static bool g_ovWndUni;
+static LRESULT CALLBACK OvWndProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+    if ((m == WM_SYSKEYDOWN || m == WM_SYSKEYUP) && wp == VK_F10) return 0;
+    if (m == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_KEYMENU && lp == 0) return 0;
+    return g_ovWndUni ? CallWindowProcW(g_ovOldProc, w, m, wp, lp) : CallWindowProcA(g_ovOldProc, w, m, wp, lp);
+}
+static void OvHookWindow(HWND w) {
+    static HWND done; if (!w || w == done) return;
+    done = w; g_ovWndUni = IsWindowUnicode(w) != 0;
+    WNDPROC cur = (WNDPROC)(g_ovWndUni ? GetWindowLongPtrW(w, GWLP_WNDPROC) : GetWindowLongPtrA(w, GWLP_WNDPROC));
+    if (!cur || cur == OvWndProc) return;
+    g_ovOldProc = cur;                             // set before the switch: a message can arrive in between
+    if (g_ovWndUni) SetWindowLongPtrW(w, GWLP_WNDPROC, (LONG_PTR)OvWndProc); else SetWindowLongPtrA(w, GWLP_WNDPROC, (LONG_PTR)OvWndProc);
+    logf("[overlay] F10 window-menu key blocked");
+}
+
 // Keys are read while the game window is in front, once per frame before the swap. A held arrow key repeats.
 static void OverlayFrame(HDC dc) {
     if (TestSetBusy()) return;                     // the pictures must not show the panel
     if (!g_ovVk) { if (g_ovOpen) OvRevertAndClose(); return; }
-    HWND wnd = WindowFromDC(dc);
+    HWND wnd = WindowFromDC(dc); OvHookWindow(wnd);
     bool front = wnd && GetForegroundWindow() == wnd; ULONGLONG now = GetTickCount64();
     auto edge = [&](int idx, int vk, bool repeat) {
         bool d = front && (GetAsyncKeyState(vk) & 0x8000) != 0, f = d && !g_ovKeyDown[idx]; g_ovKeyDown[idx] = d;

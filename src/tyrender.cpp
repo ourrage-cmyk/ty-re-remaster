@@ -646,7 +646,8 @@ static BOOL WINAPI h_SwapBuffers(HDC dc) {
     if (g_cap) { logf("=== END CAPTURE frame %u (draws=%u) ===", g_frame, g_draws); fflush(g_log); }
     MotionFrame(dc);
     if ((g_frame & 7) == 0) {
-        Snapshot(dc); PollDebugCam(); MotionPoll(); PollAOFlags(); PollAtmosFlags(); PollGIFlags();
+        if (!g_ovOpen) Snapshot(dc);
+        PollDebugCam(); MotionPoll(); PollAOFlags(); PollAtmosFlags(); PollGIFlags();
         char p[MAX_PATH]; snprintf(p, sizeof p, "%styrender\\post_off", g_dir); g_fxOffFile = GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
         snprintf(p, sizeof p, "%styrender\\reload", g_dir);
         if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { DeleteFileA(p); ReloadAllConfig(); LoadShotConfig(); LoadOverlayConfig(); PushLiveUniforms();
@@ -657,6 +658,7 @@ static BOOL WINAPI h_SwapBuffers(HDC dc) {
     ABShotFrame(dc);                               // A/B hotkey (abshot.inl): reads the frame just drawn, F11 by default
     TestSetFrame(dc);                              // comparison pictures and light log (testset.inl), started from the panel
     OverlayFrame(dc);                              // settings overlay (overlay.inl): drawn after the A/B read so screenshots stay clean
+    if (g_ovOpen && (g_frame & 7) == 0) Snapshot(dc);   // snap.req with the panel open: the picture shows the panel
     BOOL r = o_SwapBuffers(dc);
     SessFrame(dc);
     GProfNextFrame();
