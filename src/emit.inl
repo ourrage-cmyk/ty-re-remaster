@@ -151,6 +151,7 @@ static void EmitQBegin() {
     g_emitDrawOrd = -1;
     if (!g_emitEnable || g_abOff || g_emitActive || !g_emitW || g_curFBO != 0 || g_fxDoneFrame == g_frame /* HUD */ || !g_curProg || g_curProg >= 8192 || !g_texEnable) return;
     if (!MatPolicy(g_bound2D[g_progDiffUnit[g_curProg] & 31]).emissive || g_progTyEmitLoc[g_curProg] < 0) return;
+    if (TexFlags(g_bound2D[g_progDiffUnit[g_curProg] & 31]) & TF_NOLIGHT) return;   // sky and reflection maps: tagged as glowing, but no lamp
     EmitSyncFrame();
     if (g_emitOrd >= kEmitOrdMax) return;
     int k = g_emitOrd++; g_emitDrawOrd = k;

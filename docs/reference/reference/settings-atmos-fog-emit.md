@@ -80,6 +80,7 @@ Every key in the code appears in exactly one table on the four settings pages (2
 | `Radius` (float, half-res texels) | `12` (emit.inl:36) | `12` (ini:109) | - | Live (inferred) | Blur step for all emitters (ini:109; emit.inl:36). |
 | `Spread` (float, clamped 0.25 to 4) | `1.0` (emit.inl:37) | not in file | - | Live (inferred) | Spread of the emitter splat (emit.inl:37; inferred from name). |
 | `MaxEmitters` (int) | `16` (emit.inl:34) | `16` (ini:110) | - | Live (inferred) | Cap on emitter draws splatted per frame (ini:110; emit.inl:34). |
+| `SkipNames` (list) | `clouds,stars,skydome,_env,env_,env2.,_refl` (tex.inl) | same | - | Start only | Parts of texture names that are tagged emissive but light nothing around them: sky and reflection maps |
 | `Compensate` (int 0/1) | `0` (emit.inl:38) | not in file | - | Live (inferred) | Compensation switch for emitters (inferred from name; no comment in code). |
 
 ## [spill] and [decal]
