@@ -23,6 +23,19 @@ static const int kTestShotN = (int)(sizeof kTestShots / sizeof kTestShots[0]), k
 static int g_testIdx = -1, g_testWait; static float g_testLive = 1.0f; static char g_testDir[MAX_PATH];
 static FILE* g_llFile; static ULONGLONG g_llStart;
 static float g_llRect[4][4]; static int g_llRects;   // [debug] LightRect1..4=x0,y0,x1,y1 in percent of the picture (0,0 = top left): extra areas for the light log, e.g. Ty's chest and the water next to him (#5)
+// Next to light.csv: chars.csv, the game's own light on each skinned model (#5: Ty pulses blue in water). One line per texture and logged frame.
+static FILE* g_clFile; static std::set<GLuint> g_clSeen; static unsigned g_clFrame = ~0u;
+static void CharLightLog() {
+    if (!g_clFile || !g_llFile || g_frame % 3 || g_curFBO != 0 || g_curProg >= kTexProgs || g_progKind[g_curProg] != 1) return;
+    if (g_clFrame != g_frame) { g_clFrame = g_frame; g_clSeen.clear(); }
+    GLuint p = g_curProg, tex = g_bound2D[g_progDiffUnit[p] & 31]; if (g_clSeen.size() >= 16 || !g_clSeen.insert(tex).second) return;
+    typedef void(WINAPI* gu_t)(GLuint, GLint, GLfloat*); static gu_t gu = (gu_t)GLProc("glGetUniformfv"); if (!gu) return;
+    auto nm = g_texNameById.find(tex);
+    fprintf(g_clFile, "%u,%u,%u,%s", (unsigned)(GetTickCount64() - g_llStart), g_frame, p, nm != g_texNameById.end() ? nm->second.c_str() : "?");
+    static const struct { const char* n; int c; } U[] = {{"modelMatrix", 16}, {"lightColMatrix", 16}, {"lightDirMatrix", 16}, {"omniColour", 4}, {"omniPos", 4}, {"omniCoeff", 4}, {"tintColour", 4}};
+    for (auto& u : U) { GLfloat v[16] = {}; GLint l = o_glGetUniformLocation(p, u.n); if (l >= 0) gu(p, l, v); for (int i = 0; i < u.c; i++) if (l >= 0) fprintf(g_clFile, ",%.4f", v[i]); else fprintf(g_clFile, ","); }
+    fprintf(g_clFile, "\n");
+}
 static bool TestSetBusy() { return g_testIdx >= 0; }
 static void TestDir() {
     SYSTEMTIME st; GetLocalTime(&st); char d[MAX_PATH]; snprintf(d, sizeof d, "%sScreenshots", g_dir); CreateDirectoryA(d, nullptr);
@@ -38,6 +51,9 @@ static void TestSetStart() { if (TestSetBusy() || g_shotPhase) return; TestDir()
 static void LightLogStart() {
     if (g_llFile || TestSetBusy()) return; TestDir(); char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\light.csv", g_testDir);
     g_llFile = fopen(p, "w"); g_llStart = GetTickCount64(); if (!g_llFile) return;
+    snprintf(p, sizeof p, "%s\\chars.csv", g_testDir); g_clFile = fopen(p, "w");
+    if (g_clFile) { fprintf(g_clFile, "ms,frame,prog,texture"); static const char* N[] = {"model", "col", "dir"}; for (auto n : N) for (int i = 0; i < 16; i++) fprintf(g_clFile, ",%s%d", n, i);
+        static const char* M[] = {"omniCol", "omniPos", "omniCoeff", "tint"}; for (auto n : M) for (int i = 0; i < 4; i++) fprintf(g_clFile, ",%s%d", n, i); fprintf(g_clFile, "\n"); }
     g_llRects = 0; char ini[MAX_PATH], v[64], k[16]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
     for (int i = 0; i < 4; i++) { float* q = g_llRect[g_llRects]; snprintf(k, sizeof k, "LightRect%d", i + 1); GetPrivateProfileStringA("debug", k, "", v, sizeof v, ini);
         if (sscanf(v, "%f,%f,%f,%f", q, q + 1, q + 2, q + 3) == 4) g_llRects++; }
@@ -63,7 +79,7 @@ static void TestSetFrame(HDC dc) {
                 fprintf(g_llFile, ",%.2f,%.2f,%.2f", s[0] / std::max(n, 1), s[1] / std::max(n, 1), s[2] / std::max(n, 1)); }
             fprintf(g_llFile, "\n");
         }
-        if (GetTickCount64() - g_llStart > 15000) { fclose(g_llFile); g_llFile = nullptr; TestTitle(dc, "light log saved"); logf("[test] light log done"); }
+        if (GetTickCount64() - g_llStart > 15000) { fclose(g_llFile); g_llFile = nullptr; if (g_clFile) { fclose(g_clFile); g_clFile = nullptr; } TestTitle(dc, "light log saved"); logf("[test] light log done"); }
         else TestTitle(dc, "recording light changes, walk into and out of the water");
     }
     if (!TestSetBusy()) return;
