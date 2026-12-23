@@ -36,17 +36,21 @@ static int g_giMask = 7; static unsigned g_giGrassDraws; static unsigned g_giMas
 // Grass, flowers and leaves count as well: dark green blades next to each other lit themselves up and looked like lamps in the shade (owner, 2026-12-23).
 static float g_giGrass = 0.1f;   // [gi] GrassLight: share of the bounce light that reaches marked surfaces (grass, water, glass, glow)
 static bool GIMaskBegin() {
-    if (!g_giMask || !g_giEnable || g_giOffFile || g_abOff || g_giStrength <= 0 || g_giMaskRan == g_frame || g_curFBO != 0 || !g_curProg || g_curProg >= 8192 || !g_texFlagArr || !gx.GetIntegerv) return false;
+    bool gi = g_giMask && g_giEnable && !g_giOffFile && g_giStrength > 0, plants = g_aoEnable && !g_aoOffFile && g_aoPlant > 0;
+    if ((!gi && !plants) || g_abOff || g_sceneDepthFrame == g_frame || g_curFBO != 0 || !g_curProg || g_curProg >= 8192 || !g_texFlagArr || !gx.GetIntegerv) return false;
     GLuint tex = g_bound2D[g_progDiffUnit[g_curProg] & 31]; bool grass = g_progGrass[g_curProg] || (TexFlags(tex) & TF_GRASS);
+    if (!grass && !gi) return false;
     if (!grass && !(MatPolicy(tex).giBits & g_giMask)) return false;
-    if (g_screenW < 64 || !LayerInit(g_markLayer, g_screenW / 2, g_screenH / 2, false, "mark")) return false;
+    if (g_screenW < 64 || !LayerInit(g_markLayer, g_screenW / 2, g_screenH / 2, true, "mark")) return false;
     LayerBegin(g_markLayer);
+    static auto logicOp = (void(WINAPI*)(GLenum))GetProcAddress(GetModuleHandleA("opengl32.dll"), "glLogicOp");
+    if (logicOp) { logicOp(grass ? 0x150F /*SET*/ : 0x1500 /*CLEAR*/); o_glEnable(0x0BF2 /*COLOR_LOGIC_OP*/); }
     if (g_giMaskFrame != g_frame) { g_giMaskFrame = g_frame; g_giMaskFrameDraws = 0; }
     g_giMaskFrameDraws++; g_giMaskDraws++; g_giGrassDraws += grass;
     if (grass) { static std::set<GLuint> seen; if (seen.size() < 40 && seen.insert(tex).second) { auto it = g_texNameById.find(tex); logf("[gi] grass: %s", it != g_texNameById.end() ? it->second.c_str() : "?"); } }
     return true;
 }
-static void GIMaskEnd() { LayerEnd(); }
+static void GIMaskEnd() { o_glDisable(0x0BF2); LayerEnd(); }
 
 typedef void(WINAPI* gq_drawbuffers_t)(GLsizei, const GLenum*);
 typedef void(WINAPI* gq_u2i_t)(GLint, GLint, GLint);

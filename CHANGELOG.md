@@ -16,6 +16,7 @@ From the owner's playtest of 2026-12-23
 - **F10**: "All effects" compares with the original game at one key press (not saved), fog strength goes to 12, the comparison pictures say on the screen which effect is being photographed (not in the files), and the panel comes back when they are done.
 - **Possible crash in the bounce light** when the game had not yet used a certain driver function (seen in the stand-in only).
 - **Text in the world stays readable** ("PRESS R TO ENTER", "TWO UP"): it is kept out of fog, shading, bounce light and portal light, casts no shadow from its flat cards, and is laid over the picture afterwards (`[text] Clear=1`).
+- **Lily petals and leaves no longer turn black from contact shading**: they are thin and let light through, so at least 85 percent of the light stays (`[ao] PlantLight=0.85`).
 - **Water, glow, characters and grass were not marked for the bounce light in the game**: the mark was kept in the window's alpha, which does not survive there. They now have a small depth buffer of their own.
 - **"Original game" pictures** still had this mod's shine and fog settings. They are now off as well.
 

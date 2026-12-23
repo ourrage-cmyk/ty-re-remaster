@@ -1,11 +1,11 @@
 // layers.inl - two extra buffers of the size of the picture (or half of it) that some draws go to, with a depth of their own. The window's alpha looked like a cheaper place for
 // a mark, but in the game it does not survive until it is read (AMD, 2026-12-23), only in the stand-in.
-//  Mark layer (depth only, half size): grass, water, glow and characters are drawn into it a second time. A pixel is marked where its depth equals the scene's,
-//    so whatever stands in front of a marked thing is not. Used by the bounce light (gi2.inl).
+//  Mark layer (half size): grass, water, glow and characters are drawn into it a second time. A pixel is marked where its depth equals the scene's,
+//    so whatever stands in front of a marked thing is not. Used by the bounce light (gi2.inl). Its colour says whether the marked thing is a plant (white) or not (black):
+//    a logic op writes that whatever the game's shader puts out. Used by contact shading (ao.inl).
 //  Text layer (colour and depth): text in the world ("PRESS R TO ENTER", "TWO UP") goes only there and is laid over the picture after contact shading, bounce light, portal light
 //    and fog. It stays as readable as in the original game, and nothing shades it or takes its flat cards for solid things. ini [text] Clear=1, 0 = as any other draw.
-struct DrawLayer { GLuint fbo, col, dep; int w, h; unsigned frame; bool failed; };
-static DrawLayer g_markLayer, g_textLayer; static unsigned g_textDraws; static bool g_textPending;
+static unsigned g_textDraws; static bool g_textPending;
 static struct { GLint fbo, vp[4], bs, bd, bsa, bda, df; GLboolean cm[4], dm, blend, scissor, depth, stencil; } lyS;
 typedef void(WINAPI* ly_bfs_t)(GLenum, GLenum, GLenum, GLenum); typedef void(WINAPI* ly_db_t)(GLsizei, const GLenum*); typedef void(WINAPI* ly_cb_t)(GLenum, GLint, const GLfloat*); typedef void(WINAPI* ly_df_t)(GLenum); typedef void(WINAPI* ly_dt_t)(GLsizei, const GLuint*);
 static ly_bfs_t lyBFS; static ly_db_t lyDrawBufs; static ly_cb_t lyClear; static ly_df_t lyDepthFunc; static ly_dt_t lyDelTex;
@@ -42,7 +42,8 @@ static void LayerBegin(DrawLayer& L) {
 static void LayerEnd() {
     o_glBindFramebuffer(0x8D40, (GLuint)lyS.fbo); o_glViewport(lyS.vp[0], lyS.vp[1], lyS.vp[2], lyS.vp[3]);
     lyBFS((GLenum)lyS.bs, (GLenum)lyS.bd, (GLenum)lyS.bsa, (GLenum)lyS.bda); if (lyS.blend) o_glEnable(0x0BE2); else o_glDisable(0x0BE2);
-    if (lyS.scissor) o_glEnable(0x0C11); if (lyS.stencil) o_glEnable(0x0B90); if (!lyS.depth) o_glDisable(0x0B71); lyDepthFunc((GLenum)lyS.df);
+    if (lyS.scissor) o_glEnable(0x0C11); if (lyS.stencil) o_glEnable(0x0B90); if (lyS.depth) o_glEnable(0x0B71); else o_glDisable(0x0B71);   // both ways: the engine remembers its own state and does not set the depth test again each frame
+    lyDepthFunc((GLenum)lyS.df);
     o_glColorMask(lyS.cm[0], lyS.cm[1], lyS.cm[2], lyS.cm[3]); o_glDepthMask(lyS.dm);
 }
 
