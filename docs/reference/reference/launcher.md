@@ -8,96 +8,65 @@
 
 This page explains what the launcher does, in what order, and which files it writes. It does not repeat key tables. Key meanings and defaults live in the [settings pages](settings-ao-gi-lod.md). Preset values live in [presets.md](presets.md). Hotkeys and flag files live in [hotkeys-and-files.md](hotkeys-and-files.md).
 
-Scope: the launcher source is `src/TYLauncher.c` (79 lines) plus `src/launcher_ui.inc` (566 lines). `src/ui_part_a.inc` and `src/ui_part_c.inc` are old copies that nothing includes (see Discrepancies).
+Scope: the launcher source is `src/TYLauncher.c` (payload, game start) plus `src/launcher_ui.inc` (settings model and window). `src/ui_part_a.inc` and `src/ui_part_c.inc` are old copies that nothing includes (see Discrepancies). This page names functions rather than line numbers.
 
 ## How it works
 
 Start-up:
 
-1. `wWinMain` sets the launcher folder as the game folder and builds the path of `tyrender.ini` next to the exe (`src/launcher_ui.inc:542-544`).
-2. `EnsurePayload` runs once (`src/launcher_ui.inc:545`, body at `src/TYLauncher.c:45-50`). It writes the embedded `tyrender.dll` next to the exe when the bytes differ. It creates `tyrender.ini` only when that file is missing, so user settings are never overwritten. If the DLL cannot be written (usually because the game is running), a warning box says so and the old DLL stays in use (`src/TYLauncher.c:47-48`).
-3. The command line is read (`src/launcher_ui.inc:546-554`). The flags are in the table below.
-4. With no flag that skips the window, the window opens (`src/launcher_ui.inc:557-564`).
+1. `wWinMain` sets the launcher folder as the game folder and builds the path of `tyrender.ini` next to the exe.
+2. `EnsurePayload` (`src/TYLauncher.c`) writes the embedded `tyrender.dll` next to the exe when the bytes differ. It creates `tyrender.ini` only when that file is missing, so user settings are never overwritten. If the DLL cannot be written (usually because the game is running), a warning box says so and the old DLL stays in use.
+3. The command line is read. The flags are in the table below.
+4. With no flag that skips the window, the window opens.
 
-Command-line flags (`src/launcher_ui.inc:548-553`):
+Command-line flags (`wWinMain`):
 
-| Flag | Effect | Code |
-|---|---|---|
-| `--play` | Skip the window. Patch if needed, then start the game with the DLL. | `:550`, `:555-556` |
-| `--wait` | Wait for the game to exit and return its exit code. | `:548`, `src/TYLauncher.c:73,75` |
-| `--noinject` | Skip the window and start the untouched `TY.exe` with no DLL. | `:549`, `:556` (`inject=0`), `src/TYLauncher.c:55-56` |
-| anything else | Passed to the game, except an argument that ends in `TY.exe`. Steam passes that path in `%command%`, so it is dropped. | `:552-553` |
+| Flag | Effect |
+|---|---|
+| `--play` | Skip the window. Patch if needed, then start the game with the DLL. |
+| `--wait` | Wait for the game to exit and return its exit code. |
+| `--noinject` | Skip the window and start the untouched `TY.exe` with no DLL. |
+| anything else | Passed to the game, except an argument that ends in `TY.exe`. Steam passes that path in `%command%`, so it is dropped. |
 
-The window is created at `src/launcher_ui.inc:562`. Its title is `TY HD Renderer v0.3.5-rc build <id>` (`src/TYLauncher.c:22-23`). The build id comes from `build_id.h`, which `src/build.ps1:8-12` writes from the git short hash (with `-dirty` when the tree has local edits).
+The title bar reads `TY HD Renderer <version> build <id>`. The build id comes from `build_id.h`, which `src/build.ps1` writes from the git short hash (with `-dirty` when the tree has local edits).
 
-When the window opens (`WM_CREATE`, `src/launcher_ui.inc:399-485`):
+## The window
 
-1. The game's `settings.ini` is read to get the resolution (`GameResolution`, `:201-208`). The cost estimate scales with the pixel count.
-2. Settings are loaded into the UI (`LoadSettings`, `:70-78`; `ToUI`, `:189-195`; `SlidersFromIni`, `:185-188`).
-3. `RefreshCosts` runs (`:482`). It also writes `[shots] Preset` into `tyrender.ini` when that file exists (`:242`). Simply opening the window therefore changes the file.
-4. Three timers start (`:483`): a 2 s status refresh, a 90 ms hover refresh (help panel), and a 30 ms gamepad poll.
+The launcher draws the whole window itself (GDI+ shapes, GDI text) in a fixed 960 x 620 layout that is scaled to the display's DPI and never made larger than the screen. It has a header with two views, the view, and a footer that is the same in both.
 
-Every change goes through `SaveAll` (`src/launcher_ui.inc:246`):
+| Part | Content |
+|---|---|
+| Home | Laid out like the game's title screen: sky and hills, the logo and Ty. |
+| Settings > Effects | Seven on/off switches with their cost. |
+| Settings > Light & shadow | Shadow sharpness and six sliders. |
+| Settings > Fog & air | Four sliders. |
+| Settings > Picture | Edge smoothing and five sliders. |
+| Settings > Tools | Highest game detail, Reset sliders, Start from Steam, Bug report folder, Edit `tyrender.ini`. |
+| Footer | Graphics quality (Low, Medium, High, Ultra), estimated performance cost, status text, Play, Play the original game. |
 
-1. `FromUI` reads the checkboxes and combo boxes (`:196-200`).
-2. `RefreshCosts` recalculates the tags and the total (`:221-245`).
-3. `SaveSettings` writes the checkbox-driven keys (`:61-69`).
-4. `SliderToIni` writes all 15 slider keys (`:183`, loop at `:246`).
-5. If the game window is found, `LiveReload` creates `tyrender\reload` (`:166-169`). The DLL checks that flag every 8 frames (`src/tyrender.cpp:597-598`) and reloads its config loaders (`:599-603`). This is how sliders act on a running game.
+The theme follows the game's menus. Art is read at run time from the player's installed game: `PC_External\fe_*.dds` (`src/launcher_art.inc`) the menu font from `Data_PC.rkv` (`src/launcher_font.inc`) and the title logo, a 3D model in the same archive that is drawn once at start (`src/launcher_logo.inc`). None of it is stored in the repository or the exe; without those files the launcher draws the same layout with flat colours and a Windows font.
 
-Buttons (`WM_COMMAND`, `src/launcher_ui.inc:490-512`):
+Every clickable thing is an `Item` built by `Layout`. `Paint` draws the items, and mouse, keyboard and gamepad all act on the same list through `Activate`. A slider is greyed out while the effect it needs is off.
 
-| Control | What it does | Code |
-|---|---|---|
-| Preset (Low, Medium, High, Ultra) | Copies the preset's checkbox and slider values, writes extra `[atmos]` and `[post]` values, then saves. | `:492-494`; values `:7-15` |
-| Checkbox or combo change | `SaveAll` and a short description. | `:495` |
-| Game detail checkbox | Edits the game's own settings file. See below. | `:496`, `:82-99` |
-| Play with HD renderer | `SaveAll`, then `EnsurePatched`, then `StartGame(1)`. | `:497` |
-| Play original (no mod) | `SaveAll`, then `StartGame(0)`. | `:498` |
-| Customise settings / Simpler view | Toggles the expanded view. | `:501`, `:277-293` |
-| Steam setup... | Copies `"<game>\TYLauncher.exe" --play %command%` to the clipboard and shows the steps. | `:503-511` |
-| Advanced (ini)... | `SaveAll`, then opens `tyrender.ini` in Notepad. | `:477`, `:499` |
-| Reset sliders | Writes the launcher's slider defaults and saves. | `:478`, `:502` |
-| Report a problem / open logs folder | Creates `<game>\tyrender\logs` and opens it. | `:479`, `:500` |
+On start and whenever the window comes to the front, `LoadAll` reads `tyrender.ini` (the F10 panel in the game writes the same file). `RefreshCosts` also writes `[shots] Preset` into that file, so opening the window changes it. A preset click runs `ApplyPreset`. A switch or selector change runs `SaveAll`; a slider change writes only that slider's key. If the game window is found, `LiveReload` creates `tyrender\reload` and the DLL re-reads the file.
+
+Keyboard: arrows and Tab move the focus, Left/Right change a slider, Enter or Space presses, Enter plays when nothing is focused, Esc goes back, Ctrl+Tab or PageUp/PageDown change the settings page. Gamepad (`GamepadTick`, XInput loaded at run time): D-pad or left stick move, A presses, B goes back, LB and RB change pages. Pad input is ignored when another window is in front. The gamepad is **untested** on hardware.
 
 Starting the game (`StartGame`, `src/TYLauncher.c:51-76`):
 
-1. The exe is `TY_tyrender.exe` when injection is wanted and that file exists (`:55-56`). Otherwise it is `TY.exe`.
-2. Only when `TY_tyrender.exe` is absent and injection is wanted, the launcher starts `TY.exe` suspended, writes the DLL path into the game, runs `LoadLibraryW` in a remote thread, waits up to 30 s, and then resumes the game (`:59-71`). This is the fallback path. Its failure messages suggest the Patch button (`:65-67`).
-3. For `--wait`, the launcher waits for the game and returns its exit code (`:73-75`).
+1. The exe is `TY_tyrender.exe` when injection is wanted and that file exists. Otherwise it is `TY.exe`.
+2. Only when `TY_tyrender.exe` is absent and injection is wanted, the launcher starts `TY.exe` suspended, writes the DLL path into the game, runs `LoadLibraryW` in a remote thread, waits up to 30 s, and then resumes the game. This is the fallback path. Its failure messages suggest the Patch button.
+3. For `--wait`, the launcher waits for the game and returns its exit code.
 
-Patching (`EnsurePatched`, `src/launcher_ui.inc:255-260`): if `TY_tyrender.exe` is missing, it calls `PatchExe` (`src/patch_exe.inc:6`). That function writes a copy of `TY.exe` with an extra import. `TY.exe` is only opened for reading. If patching fails, the launcher shows a warning and Play still runs through the fallback path.
+Patching (`EnsurePatched`): if `TY_tyrender.exe` is missing, it calls `PatchExe` (`src/patch_exe.inc`). That function writes a copy of `TY.exe` with an extra import. `TY.exe` is only opened for reading. If patching fails, the launcher shows a warning and Play still runs through the fallback path.
 
-The game's own detail settings (`SetGameDetail`, `src/launcher_ui.inc:82-99`): the checkbox rewrites seven keys (`DetailLevel`, `Props`, `PropDetailLevel`, `Grass`, `Anisotropic`, `Detail`, `ReflectionDetail`) in the game's `settings.ini` in the Documents folder (`:88`). The value is `high`, or `low`/`mid` for the other keys (`:94`). Before the first change, the original is copied to `settings.ini.tyhd_backup` (`:86-87`).
+The game's own detail settings (`SetGameDetail`): the switch rewrites seven keys (`DetailLevel`, `Props`, `PropDetailLevel`, `Grass`, `Anisotropic`, `Detail`, `ReflectionDetail`) in the game's `settings.ini` in the Documents folder. The value is `high`, or `low`/`mid` for the other keys. Before the first change, the original is copied to `settings.ini.tyhd_backup`.
 
-Clash guard (`src/launcher_ui.inc:102-130`, issue #13): the launcher reads the game's own `settings.ini` in the Documents folder, `[Display]` section. It checks `SSAO` (true) and `MSAA` (2x or more). It warns in the status line when SSAO is on, or when MSAA is on together with the renderer's edge smoothing (`[post] AA` not 0). It never rewrites the game's file. The check runs on every status tick (`:173`), so the warning follows changes made in the game within about 2 s. `[clash] Check=0` turns it off. The DLL applies the same rules and logs them to `tyrender.log` (`src/tyrender.cpp:637-659`).
+Clash guard (issue #13): the launcher reads the `[Display]` section of the game's `settings.ini` every 2 s. When SSAO is on, or MSAA is 2x or more while the renderer's edge smoothing is on, a warning bar appears with a **Turn them off** button (`GameClashFix`), which changes only those two values after backing the file up. The bar is hidden while the game runs. `[clash] Check=0` turns it off. The DLL applies the same rules and logs them to `tyrender.log`.
 
-Gamepad (`src/launcher_ui.inc:294-396`): XInput is loaded at run time (`:375-376`). The D-pad and left stick move focus (`:381-384`, `:348-360`). A presses the focused control, B goes back, LB and RB switch tabs (`:392-395`). Pad input is ignored when another window is in front (`:378`). The feature is labelled **untested** (`CHANGELOG.md:27`).
+Game running check: the launcher looks for a window titled `TY the Tasmanian Tiger`. The installer uses a different check (process names); see [installer-and-uninstaller.md](installer-and-uninstaller.md).
 
-Game running check: the launcher looks for a window titled `TY the Tasmanian Tiger` (`src/launcher_ui.inc:165`). This drives the "Game running: sliders apply live" status text (`:170-177`). The installer uses a different check (process names); see [installer-and-uninstaller.md](installer-and-uninstaller.md).
-
-## Code pointers
-
-| What | File:line | Note |
-|---|---|---|
-| Entry point, payload, start | `src/TYLauncher.c:45-76` | Payload write, `StartGame` |
-| Include of the window code | `src/TYLauncher.c:79` | Only `launcher_ui.inc` is included |
-| Preset values | `src/launcher_ui.inc:7-15` | Haze, grade, then field table |
-| Slider table (15 entries) | `src/launcher_ui.inc:17-33` | Section, key, range, label |
-| Cost model | `src/launcher_ui.inc:37-56` | `CostEstimate` |
-| Tag thresholds | `src/launcher_ui.inc:148-149` | `Lvl`, `TotLvl` |
-| Save and load | `src/launcher_ui.inc:57-78` | `SaveSettings`, `LoadSettings` |
-| Game detail file | `src/launcher_ui.inc:80-100` | `SetGameDetail` |
-| Clash warning | `src/launcher_ui.inc:102-130` | Text only; DLL logs the same rules (`src/tyrender.cpp:637-659`) |
-| Live reload | `src/launcher_ui.inc:166-169` | Writes `tyrender\reload` |
-| Status text | `src/launcher_ui.inc:170-177` | Timer 1, every 2 s (`:483`) |
-| Tabs and slider placement | `src/launcher_ui.inc:426`, `:460` | Five tabs |
-| Description panel | `src/launcher_ui.inc:143-163`, `:261-268` | Help text and impact tag |
-| Gamepad | `src/launcher_ui.inc:294-396` | XInput at run time |
-| Window procedure | `src/launcher_ui.inc:397-540` | Create, timers, commands |
-| Command line and main | `src/launcher_ui.inc:542-566` | Flags at `:546-556` |
-| Patch of TY.exe | `src/patch_exe.inc:6-48` | Shared with the installer |
-| Embedded payload build | `src/build.ps1:16-18` | Resource 1 = DLL, 2 = default ini |
+> Line numbers below refer to the launcher before its 2026-12 redesign. Keys, values and ranges are unchanged.
 
 ## Settings
 
@@ -123,7 +92,7 @@ Slider label and range (from `src/launcher_ui.inc:18-32`):
 | Bounce light | `[gi] Strength` | 0.00 to 3.00 |
 | Fog amount | `[fog] Amount` | 0.00 to 3.00 |
 | Fog distance | `[fog] Distance` | 0.30 to 4.00 |
-| Distance haze | `[atmos] Intensity` | 0.00 to 4.00 |
+| Distance haze | `[atmos] Intensity` | 0.00 to 12.00 |
 | Light shafts | `[atmos] SunIntensity` | 0.00 to 8.00 |
 | Contact shadows | `[atmos] ContactShadows` | 0.00 to 1.00 |
 | Surface relief | `[tess] ReliefDepth` | 0.00 to 10.00 |
@@ -160,7 +129,7 @@ Notes on the table:
 
 ## Limits
 
-- Windows only. Win32 and GDI controls, with XInput loaded at run time (`src/launcher_ui.inc:375-376`).
+- Windows only. GDI and GDI+ drawing, with XInput loaded at run time. The window is custom drawn, so screen readers cannot read its controls.
 - Every save writes all 15 slider keys (`:246`, `:183`). A value typed by hand in `tyrender.ini` is rounded to the nearest 1 percent step on the next slider move, preset click, checkbox change, Play, Play original, Advanced, or Steam setup. This is inferred from the code and was not run.
 - Every save also resets `[debug] CaptureFrame`, `CaptureFrame2`, and `[tess] Debug` (`:64`, `:68`). It also sets `[ao] Legacy`, `[gi] Mode`, `[shadows] Patch` and `[atmos] Froxel` to the launcher's values (`:62`, `:63`, `:66`, `:67`). Testers who use those keys by hand will lose the change.
 - The game detail checkbox edits a file outside the mod folder. Uninstall does not restore it (see the installer page).
