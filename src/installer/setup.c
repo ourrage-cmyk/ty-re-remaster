@@ -83,6 +83,7 @@ static int DoInstall(void) {
     if (!Payload(RES_UNINSTALL, UNINSTALL_EXE)) return 0;
     if (!InstallPatched()) return 0;
     if (!InstallSettings()) return 0;
+    OpenSettings();
     if (!g_dry) RegAddEntry();
     return 1;
 }
