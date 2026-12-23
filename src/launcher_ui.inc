@@ -209,6 +209,7 @@ static wchar_t g_status[400], g_clash[300], g_note[300];
 static float g_scale = 1.0f;
 static HFONT g_fBold, g_fText, g_fSmall;
 static HBITMAP g_back[2];
+static int g_ox, g_oy;   // where the layout sits in the window: centred when the window is larger than it
 static const wchar_t* kLvName[4] = { L"", L"Low", L"Medium", L"High" };
 static const wchar_t* kTotName[4] = { L"Low", L"Medium", L"High", L"Very high" };
 static const wchar_t* kPageName[PG_N] = { L"Effects", L"Light & shadow", L"Fog & air", L"Picture", L"Tools" };
@@ -540,7 +541,7 @@ static void Paint(HDC dc) {
         Layout();
         Box(dc, 180, 160, 600, 296, 16, RGB(78, 40, 16), 255); Ring(dc, 180, 160, 600, 296, 16, C_GOLD, 3);
         GameText(dc, L"Start from Steam", 26, C_TEXT, 208, 176, 500, 40, 0, 1);
-        Text(dc, L"1.  In Steam, right-click TY the Tasmanian Tiger and choose Properties.\n2.  Paste the line below into Launch options. It is already copied.\n3.  Press Play in Steam. To see this window first (to change settings with a controller in Big Picture), leave out --play.", g_fText, C_TEXT, 208, 224, 550, 76, DT_WORDBREAK);
+        Text(dc, L"1.  In Steam, right-click TY the Tasmanian Tiger and choose Properties.\n2.  Paste the line below into Launch options. It is already copied.\n3.  Press Play in Steam. Leave out --play to see this window first, for example with a controller.", g_fText, C_TEXT, 208, 222, 550, 84, DT_WORDBREAK);
         wchar_t opt[MAX_PATH + 64]; STEAM_LINE(opt);
         Box(dc, 208, 308, 544, 62, 8, RGB(30, 14, 4), 255);
         Text(dc, opt, g_fSmall, C_YELLOW, 222, 316, 516, 48, DT_WORDBREAK | DT_EDITCONTROL);
@@ -688,35 +689,56 @@ static void GamepadTick(void) {
 
 // ------------------------------------------------------------ window procedure
 static int HitItem(LPARAM lp) {
-    POINT p = { (int)((short)LOWORD(lp) / g_scale), (int)((short)HIWORD(lp) / g_scale) };
+    POINT p = { (int)floorf(((short)LOWORD(lp) - g_ox) / g_scale), (int)floorf(((short)HIWORD(lp) - g_oy) / g_scale) };
     Layout(); for (int i = 0; i < g_ni; i++) if (PtInRect(&g_it[i].r, p)) return i;
     return -1;
 }
 static void DragSlider(int i, LPARAM lp) {
-    RECT r = g_it[i].r; int x = (int)((short)LOWORD(lp) / g_scale), len = r.right - r.left - 18;
+    RECT r = g_it[i].r; int x = (int)(((short)LOWORD(lp) - g_ox) / g_scale), len = r.right - r.left - 18;
     int pos = (x - r.left - 9) * 100 / len; pos = pos < 0 ? 0 : pos > 100 ? 100 : pos;
     if (pos != g_slPos[g_it[i].arg]) { g_slPos[g_it[i].arg] = pos; SliderMoved(g_it[i].arg); }
 }
 static HFONT Font(int size, int weight, const wchar_t* face) { return CreateFontW(-S(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face); }
 static LPARAM g_lastMouse;
+static void MakeFonts(void) {
+    g_fBold = Font(14, FW_SEMIBOLD, L"Segoe UI Semibold"); g_fText = Font(14, FW_NORMAL, L"Segoe UI");
+    g_fSmall = Font(12, FW_NORMAL, L"Segoe UI");
+}
+static void MakeBacks(HWND h) { HDC dc = GetDC(h); for (int v = 0; v < 2; v++) { if (g_back[v]) DeleteObject(g_back[v]); g_back[v] = MakeBack(dc, v); } ReleaseDC(h, dc); }
+// A window manager can make the window fill the screen (Proton, game mode): the layout then grows to fit and stays centred.
+static void Fit(HWND h, int cw, int ch) {
+    float f = cw / (float)WIN_W, fh = ch / (float)WIN_H; if (fh < f) f = fh;
+    if (f < 0.5f) return;
+    if (fabsf(f - g_scale) > 0.004f) {
+        g_scale = f;
+        DeleteObject(g_fBold); DeleteObject(g_fText); DeleteObject(g_fSmall); MakeFonts(); MakeBacks(h);
+    }
+    g_ox = (cw - S(WIN_W)) / 2; g_oy = (ch - S(WIN_H)) / 2;
+    Redraw();
+}
 static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_CREATE: {
         g_hw = h; GameResolution();
-        g_fBold = Font(14, FW_SEMIBOLD, L"Segoe UI Semibold"); g_fText = Font(14, FW_NORMAL, L"Segoe UI");
-        g_fSmall = Font(12, FW_NORMAL, L"Segoe UI");
+        MakeFonts();
         LoadArt(); LoadGameFont(); LoadTitleLogo(); if (g_art[A_ROCK].px) Tint(&g_art[A_ROCK], 80, 58, 40);
-        HDC dc = GetDC(h); g_back[0] = MakeBack(dc, 0); g_back[1] = MakeBack(dc, 1); ReleaseDC(h, dc);
+        MakeBacks(h);
         HMODULE dwm = LoadLibraryW(L"dwmapi.dll");   // dark title bar on Windows 10 and 11
         if (dwm) { typedef HRESULT (WINAPI* Fn)(HWND, DWORD, const void*, DWORD); Fn set = (Fn)GetProcAddress(dwm, "DwmSetWindowAttribute"); BOOL on = TRUE; if (set) set(h, 20, &on, sizeof on); }
         LoadAll(); g_detail = GameDetailIsHigh(); UpdateStatus(NULL); Layout();
         SetTimer(h, 1, 2000, NULL); SetTimer(h, 3, 30, NULL);
         return 0; }
     case WM_ERASEBKGND: return 1;
+    case WM_SIZE: if (wp != SIZE_MINIMIZED && g_fText) Fit(h, LOWORD(lp), HIWORD(lp)); return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); RECT rc; GetClientRect(h, &rc);
-        HDC m = CreateCompatibleDC(dc); HBITMAP bm = CreateCompatibleBitmap(dc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(m, bm);
-        Paint(m); BitBlt(dc, 0, 0, rc.right, rc.bottom, m, 0, 0, SRCCOPY);
+        HDC m = CreateCompatibleDC(dc); HBITMAP bm = CreateCompatibleBitmap(dc, S(WIN_W), S(WIN_H)); HGDIOBJ old = SelectObject(m, bm);
+        Paint(m);
+        if (g_ox > 0 || g_oy > 0) {   // the margins around a centred layout, painted around it so nothing flickers
+            HBRUSH br = CreateSolidBrush(RGB(28, 12, 3)); int saved = SaveDC(dc);
+            ExcludeClipRect(dc, g_ox, g_oy, g_ox + S(WIN_W), g_oy + S(WIN_H)); FillRect(dc, &rc, br); RestoreDC(dc, saved); DeleteObject(br);
+        }
+        BitBlt(dc, g_ox, g_oy, S(WIN_W), S(WIN_H), m, 0, 0, SRCCOPY);
         SelectObject(m, old); DeleteObject(bm); DeleteDC(m); EndPaint(h, &ps);
         return 0; }
     case WM_ACTIVATE:   // the F10 panel in the game writes the same file: show its values, or the next click here would write the old ones back
