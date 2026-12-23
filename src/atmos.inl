@@ -353,7 +353,7 @@ static void FogDiagLate(const char* via) {
     logf("[fogdiag2] tex=%u name=%s emissive=%d seeThru=%d water=%d via=%s afterFog=%d fbo=%u fogLoc=%d", tex, it != g_texNameById.end() ? it->second.c_str() : "?", row.emissive ? 1 : 0, row.seeThru ? 1 : 0, water ? 1 : 0, via, g_atRanFrame == g_frame ? 1 : 0, (unsigned)g_curFBO, g_progFogLoc1[g_curProg] ? 1 : 0);
 }
 static bool LateFogBegin(const char* via) {
-    FogDiagLate(via);
+    FogDiagLate(via); if (g_abOff) return false;
     if (LateVolDraw()) return false;   // fogged per pixel through the froxel volume (latefog.inl): the multipliers below are only the fallback
     if ((g_lateFog <= 1.0f && g_fogWaterBoost <= 1.0f && g_fogFoliageBoost <= 1.0f && g_fogEmitBoost <= 1.0f) || g_atRanFrame != g_frame || g_curFBO != 0 || !g_curProg || g_curProg >= 8192 || !g_progFogLoc1[g_curProg] || !g_texFlagArr) return false;
     GLuint tex = g_bound2D[g_progDiffUnit[g_curProg] & 31];

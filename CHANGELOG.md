@@ -6,6 +6,14 @@ Builds are identified by the git commit in the launcher title bar. "Untested" me
 
 Checked in a small stand-in program that runs the real renderer in the cloud, not yet in the game. Every item needs the owner's playtest.
 
+From the owner's playtest of 2026-12-23
+- **Glow that switched on and off with the view**: the brightest 16 draws were picked by their place in the draw order, which changes with the view. Glowing things are now grouped into lamps with a place in the world, which stay when they leave the picture and change smoothly.
+- **Portal light barely reached the ground**: it was only a blur around the bright shape. Lamps now light the surfaces around them, by distance and direction. They do not cast shadows, so light passes walls within its reach. `[emit] Radius` has no use any more.
+- **Grass looked lit up in the shade**: grass blades get a tenth of the bounce light (`[gi] GrassLight=0.1`) and give none. Grass shadows now follow the shadow darkness; they stayed light when the ground got darker. Very dark surfaces also reflect less.
+- **Bump per surface**: stronger on wood, gentler and coarser on ground, chosen by texture name (`[pbr] SurfaceBump=1`, `WoodBump=1.25`, `GroundBump=0.4`). No extra texture reads.
+- **F10**: "All effects" compares with the original game at one key press (not saved), fog strength goes to 12, the comparison pictures say on the screen which effect is being photographed (not in the files), and the panel comes back when they are done.
+- **"Original game" pictures** still had this mod's shine and fog settings. They are now off as well.
+
 Fixed
 - **Fire, water, glow and leaf cards ignore the fog** (#4, #115, #82): the game draws them after the fog pass. They now take the same fog as what is behind them (`[fog] LateVolume=1`). The older boost keys could not work, because the game's own fog is zero before its start distance; they are now neutral and only used with `LateVolume=0`.
 - **Fog too heavy looking down**: density below the camera is capped (`[atmos] DownDensity=1.0`: no denser than at camera height; it could reach 20 times). In the game, sand seen from above went from 217/134/83 to 210/111/51 at 1.0 instead of 3.0; without the mod it is 207/89/17.

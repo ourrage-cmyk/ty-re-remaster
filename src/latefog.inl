@@ -98,5 +98,6 @@ static bool LateVolDraw() {
     if (late) g_lateDraws++;
     return late;
 }
-// The emitter splat re-draws a late emitter into the glow buffer: that draw is additive whatever the engine's blend mode was.
-static void LateVolSplat(bool begin) { GLuint p = g_curProg; if (p < 8192 && g_lateLoc1[p] && g_lateMode[p] != LV_OFF) LateVolSet(p, begin ? LV_ADD : LateBlendMode()); }
+// The second draw of a glowing thing into the emission buffer is not fogged: a lamp is as strong in haze as without it.
+static bool g_lateSplat;
+static void LateVolSplat(bool begin) { GLuint p = g_curProg; if (p < 8192 && g_lateLoc1[p] && (begin ? (g_lateSplat = g_lateMode[p] != LV_OFF) : g_lateSplat)) LateVolSet(p, begin ? LV_OFF : LateBlendMode()); }

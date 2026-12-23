@@ -4,20 +4,20 @@
 //  Light log: 15 seconds of the picture's average colour (whole screen and centre) next to the light and fog values behind it, as light.csv in the same place.
 //    If the colour ramps while our values stand still, the ramp is the game's own brightness adaptation.
 static void ReloadAllConfig(); static void PushLiveUniforms();   // tyrender.cpp
-struct TestShot { const char* name; void (*apply)(); };
+struct TestShot { const char* name; const char* label; void (*apply)(); };   // label: shown on the screen while the picture is taken; %s = "with" or "without" for an effect that is switched the other way
 static const TestShot kTestShots[] = {
-    {"01_as_set", [] {}},
-    {"02_no_contact_shading", [] { g_aoEnable = 0; }},
-    {"03_no_surface_relief", [] { g_tsLive = 0.0f; }},
-    {"04_no_shadows", [] { g_shStrength = g_shGrassStrength = 0.0f; g_ltShadowTint = 0; }},
-    {"05_no_shadow_slope_bias", [] { g_shPlane = 0; }},
-    {"06_bounce_light_flipped", [] { g_giEnable = !g_giEnable; }},
-    {"07_no_volumetric_fog", [] { g_atEnable = 0; }},
-    {"08_no_fog_on_late_draws", [] { g_lateVol = 0; }},
-    {"09_no_light_model", [] { g_ltEnable = 0; }},
-    {"10_no_final_pass", [] { g_fxEnable = 0; }},
-    {"11_portal_light_flipped", [] { g_emitEnable = !g_emitEnable; }},
-    {"12_original_game", [] { g_abOff = true; g_tsLive = 0.0f; }},
+    {"01_as_set", "your settings", [] {}},
+    {"02_no_contact_shading", "without contact shading (AO)", [] { g_aoEnable = 0; }},
+    {"03_no_surface_relief", "without surface relief and bump", [] { g_tsLive = 0.0f; }},
+    {"04_no_shadows", "without shadow darkness", [] { g_shStrength = g_shGrassStrength = 0.0f; g_ltShadowTint = 0; }},
+    {"05_no_shadow_slope_bias", "without shadow slope correction", [] { g_shPlane = 0; }},
+    {"06_bounce_light_flipped", "%s bounce light", [] { g_giEnable = !g_giEnable; }},
+    {"07_no_volumetric_fog", "without volumetric fog", [] { g_atEnable = 0; }},
+    {"08_no_fog_on_late_draws", "without fog on fire and water", [] { g_lateVol = 0; }},
+    {"09_no_light_model", "without cool shade and sky light", [] { g_ltEnable = 0; }},
+    {"10_no_final_pass", "without the final picture pass", [] { g_fxEnable = 0; }},
+    {"11_portal_light_flipped", "%s portal and fire light", [] { g_emitEnable = !g_emitEnable; }},
+    {"12_original_game", "the original game, everything off", [] { g_abOff = true; g_tsLive = 0.0f; }},
 };
 static const int kTestShotN = (int)(sizeof kTestShots / sizeof kTestShots[0]), kTestSettle = 45;   // frames: TAA, AO and GI history
 static int g_testIdx = -1, g_testWait; static float g_testLive = 1.0f; static char g_testDir[MAX_PATH];
@@ -37,6 +37,12 @@ static void CharLightLog() {
     fprintf(g_clFile, "\n");
 }
 static bool TestSetBusy() { return g_testIdx >= 0; }
+static bool TestSetLabel(char* out, size_t n) {   // what is being photographed or recorded, for the label on the screen (overlay.inl draws it after the picture was read)
+    if (g_llFile) { snprintf(out, n, "Recording light changes: %d s left", (int)std::max(0LL, (15000 - (long long)(GetTickCount64() - g_llStart) + 999) / 1000)); return true; }
+    if (!TestSetBusy()) return false;
+    const TestShot& s = kTestShots[g_testIdx]; bool on = strstr(s.name, "bounce") ? g_giEnable != 0 : g_emitEnable != 0;   // already switched when the label is drawn
+    char what[96]; snprintf(what, sizeof what, s.label, on ? "with" : "without"); snprintf(out, n, "Picture %d of %d: %s", g_testIdx + 1, kTestShotN, what); return true;
+}
 static void TestDir() {
     SYSTEMTIME st; GetLocalTime(&st); char d[MAX_PATH]; snprintf(d, sizeof d, "%sScreenshots", g_dir); CreateDirectoryA(d, nullptr);
     snprintf(g_testDir, sizeof g_testDir, "%s\\test_%04d%02d%02d-%02d%02d%02d", d, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond); CreateDirectoryA(g_testDir, nullptr);
@@ -47,7 +53,7 @@ static void TestTitle(HDC dc, const char* msg) {   // progress in the window tit
     if (!g_shotTitleUntil) { g_shotWnd = w; GetWindowTextA(w, g_shotTitle, sizeof g_shotTitle); }
     char t[320]; snprintf(t, sizeof t, "%s  |  %s", g_shotTitle, msg); SetWindowTextA(w, t); g_shotTitleUntil = GetTickCount64() + 4000;
 }
-static void TestSetStart() { if (TestSetBusy() || g_shotPhase) return; TestDir(); g_testLive = g_tsLive; g_testIdx = 0; g_testWait = kTestSettle; logf("[test] comparison pictures: %s", LogPath(g_testDir).c_str()); SessEvent("comparison pictures started"); }
+static void TestSetStart() { if (TestSetBusy() || g_shotPhase) return; TestDir(); g_testLive = g_userOff ? 1.0f : g_tsLive; g_testIdx = 0; g_testWait = kTestSettle; logf("[test] comparison pictures: %s", LogPath(g_testDir).c_str()); SessEvent("comparison pictures started"); }
 static void LightLogStart() {
     if (g_llFile || TestSetBusy()) return; TestDir(); char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\light.csv", g_testDir);
     g_llFile = fopen(p, "w"); g_llStart = GetTickCount64(); if (!g_llFile) return;
@@ -93,6 +99,6 @@ static void TestSetFrame(HDC dc) {
     logf("[test] %s %s cam=%.0f,%.0f,%.0f", kTestShots[g_testIdx].name, ok ? "saved" : "FAILED", g_pbrCam[0], g_pbrCam[1], g_pbrCam[2]);
     g_testWait = kTestSettle;
     if (++g_testIdx < kTestShotN) return;
-    g_testIdx = -1; ReloadAllConfig(); g_abOff = false; g_tsLive = g_testLive; PushLiveUniforms();
+    g_testIdx = -1; ReloadAllConfig(); g_abOff = g_userOff; g_tsLive = g_userOff ? 0.0f : g_testLive; PushLiveUniforms();
     TestTitle(dc, "comparison pictures saved"); logf("[test] done"); SessEvent("comparison pictures done");
 }

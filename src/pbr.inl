@@ -27,6 +27,8 @@ static void LoadPbrConfig() {
     PF("NormalStrength", "1.0", g_pbrNormal) PF("Specular", "0.5", g_pbrSpec) PF("Roughness", "0.65", g_pbrRough) PF("HeightScale", "3.0", g_pbrHeight)
     PF("LowFreqBump", "0.6", g_pbrLowBump) PF("Cavity", "0.30", g_pbrCavity) PF("ValleyRough", "0.30", g_pbrValleyRough) PF("Sheen", "0.12", g_pbrSheen)
     PF("DetailStrength", "1.0", g_tsDetail) PF("DetailScale", "1.0", g_tsDetailScale) PF("DetailTexture", "1.0", g_tsDetailTex) PF("DetailDisp", "0.8", g_tsDetailDisp)
+    g_texSurfaceBump = GetPrivateProfileIntA("pbr", "SurfaceBump", 1, ini); PF("WoodBump", "1.25", g_texWoodBump) PF("GroundBump", "0.4", g_texGroundBump)   // per surface, tex.inl
+    g_texWoodBump = fminf(fmaxf(g_texWoodBump, 0.02f), 2.0f); g_texGroundBump = fminf(fmaxf(g_texGroundBump, 0.02f), 2.0f);
     PF("FadeStart", "1500", g_pbrFade0) PF("FadeEnd", "3500", g_pbrFade1)
 #undef PF
 }
@@ -73,14 +75,16 @@ static bool PbrRewriteFS(std::string& s) {
     const char* nblk = R"GLSL(
   vec3 tyN = normalize(v_normal);
   float tyCamDist = distance(v_tyWorld, tyCam);
-  float tyOn = (1.0 - tyTex) * (1.0 - tyWater);   // tyTex=1: character / unknown skinned texture -> no bump, relief or specular (set per draw from the texture tags). tyWater=1 (ini [pbr] WaterStable, water-tagged draws): same, so the water surface has a frame-stable colour (issue #5)
+  float tyOn = (tyTex > 0.99 ? 0.0 : 1.0) * (1.0 - tyWater);   // tyTex=1: character / unknown skinned texture -> no bump, relief or specular (set per draw from the texture tags). tyWater=1 (ini [pbr] WaterStable, water-tagged draws): same, so the water surface has a frame-stable colour (issue #5)
   float tyBumpW = TyDist(tyCamDist) * tyPbr.x * tyOn;
   float tyLumA = TyLum(diffuseColour.rgb); float tyChromaEdge = 0.0; float tyValley = 0.0;
   {
     vec3 chr = diffuseColour.rgb / (tyLumA + 0.08);
     tyChromaEdge = length(dFdx(chr)) + length(dFdy(chr));               // only used to raise roughness on painted hue edges
   }
-  float tyRS = tyPbr3.x * tyOn * (1.0 - smoothstep(tyRel2.x, tyRel2.y, tyCamDist));
+  // Bump per surface (tex.inl): tyTex below 0 = stronger (wood), above 0 = gentler (ground). Without a known name (exactly 0) level ground gets less than walls.
+  float tySurf = tyTex != 0.0 ? clamp(1.0 - tyTex, 0.0, 2.0) : __GND__;
+  float tyRS = tyPbr3.x * tySurf * tyOn * (1.0 - smoothstep(tyRel2.x, tyRel2.y, tyCamDist));
   if (tyRS > 0.01 && tyRel.x > 0.0) {   // ALBEDO-DERIVED RELIEF: height from the texture's own colour (cracks, paint edges, strands); no procedural noise
     vec3 dpx = dFdx(v_tyWorld), dpy = dFdy(v_tyWorld); vec2 ux = dFdx(v_uv), uy = dFdy(v_uv);
     float det = ux.x * uy.y - ux.y * uy.x;
@@ -90,7 +94,7 @@ static bool PbrRewriteFS(std::string& s) {
       float lT = max(length(T), 1e-5), lB = max(length(B), 1e-5);
       vec2 ts = vec2(textureSize(diffuseTexture, 0));
       float foot = max(length(ux * ts), length(uy * ts));                           // pixel footprint in texels
-      vec2 gx = ux * tyRel2.w, gy = uy * tyRel2.w;                                  // sampling gradients (mip bias)
+      float tyWide = tyRel2.w * mix(2.2, 1.0, smoothstep(0.4, 1.0, tySurf)); vec2 gx = ux * tyWide, gy = uy * tyWide;                                  // sampling gradients (mip bias)
       float gnd = smoothstep(0.35, 0.65, tyN.y);
       float D = tyRel.x * mix(tyRel.z, tyRel.y, gnd) * tyRS;                         // relief depth in world units
       vec3 V = normalize(tyCam - v_tyWorld); float NV = dot(V, tyN);
@@ -115,7 +119,7 @@ static bool PbrRewriteFS(std::string& s) {
         diffuseColour.rgb = textureGrad(diffuseTexture, uvP, ux, uy).rgb;           // albedo seen through the parallax shift
       }
       // per-pixel normal from the height field (central differences, step = one texel at the sampled footprint)
-      float e = max(1.0, foot * tyRel2.w);
+      float e = max(1.0, foot * tyWide);
       vec2 ex = vec2(e / ts.x, 0.0), ey = vec2(0.0, e / ts.y);
       float h0 = TyH3(uvP, gx, gy), hx = TyH3(uvP + ex, gx, gy), hy = TyH3(uvP + ey, gx, gy);
       float hw = 0.75 * tyRel.x * mix(tyRel.z, tyRel.y, gnd);                       // world height of the full-scale field
@@ -128,15 +132,16 @@ static bool PbrRewriteFS(std::string& s) {
   }
   diffuseColour.rgb *= 1.0 - tyPbr2.y * tyValley * TyDist(tyCamDist);        // cavities / cracks are darker
 )GLSL";
+    std::string nblkS = nblk; ReplaceAll(nblkS, "__GND__", g_texSurfaceBump ? "mix(1.0, 0.55, smoothstep(0.35, 0.65, tyN.y))" : "1.0");
     size_t lp = s.find("#if (LIT==1) || (OMNI==1)");
     if (lite) {   // vertex-lit surface: detail layer + fake relight of the bumped normal against the sun (baked vertex colour keeps the base lighting)
-        std::string t = nblk;
-        if (g_dbgWater & 2) ReplaceAll(t, "float tyOn = (1.0 - tyTex) * (1.0 - tyWater);", "float tyOn = 0.0;");
+        std::string t = nblkS;
+        if (g_dbgWater & 2) ReplaceAll(t, "float tyOn = (tyTex > 0.99 ? 0.0 : 1.0) * (1.0 - tyWater);", "float tyOn = 0.0;");
         t += "  { vec3 N0 = normalize(v_normal); float sh = dot(tyN, tySunDir) - dot(N0, tySunDir); diffuseColour.rgb *= clamp(1.0 + 0.5 * sh * TyDist(tyCamDist) * tyPbr.x * tyOn, 0.5, 1.6); }\n";
         s.insert(lp, t); return true;
     }
-    std::string nb = nblk;
-    if (g_dbgWater & 2) ReplaceAll(nb, "float tyOn = (1.0 - tyTex) * (1.0 - tyWater);", "float tyOn = 0.0;");
+    std::string nb = nblkS;
+    if (g_dbgWater & 2) ReplaceAll(nb, "float tyOn = (tyTex > 0.99 ? 0.0 : 1.0) * (1.0 - tyWater);", "float tyOn = 0.0;");
     s.insert(lp, nb);
     ReplaceAll(s, "normalize(v_normal),1.0)", "tyN,1.0)");                       // lightApply
     ReplaceAll(s, "dot(v_normal, normalize(toLight))", "dot(tyN, normalize(toLight))");
@@ -195,7 +200,7 @@ static void PbrApply(GLuint p) {
     if (!pu3 || !pu4) return;
     if (it->second[0] >= 0) pu3(p, it->second[0], g_pbrCam[0], g_pbrCam[1], g_pbrCam[2]);
     if (it->second[1] >= 0) pu3(p, it->second[1], g_pbrSun[0], g_pbrSun[1], g_pbrSun[2]);
-    if (it->second[2] >= 0) pu4(p, it->second[2], g_pbrNormal, g_pbrSpec, g_pbrRough, g_pbrHeight);
+    if (it->second[2] >= 0) pu4(p, it->second[2], g_pbrNormal, g_abOff ? 0.0f : g_pbrSpec, g_pbrRough, g_pbrHeight);
     if (it->second[4] >= 0) pu4(p, it->second[4], g_tsDetail * g_tsLive, 0.0f, 0.0f, 0.0f);
     if (it->second[5] >= 0) pu4(p, it->second[5], g_tsReliefDepthFS * g_tsLive, g_tsGroundRelief, g_tsPropRelief, (g_tessProgs.count(p) ? 1.0f : 0.0f));
     if (it->second[6] >= 0) pu4(p, it->second[6], g_tsReliefFade0, g_tsReliefFade1, (float)g_tsFsSteps, g_tsFsMipBias);

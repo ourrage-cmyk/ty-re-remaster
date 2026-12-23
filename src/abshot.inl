@@ -128,6 +128,6 @@ static void ABShotFrame(HDC dc) {
     // phase 1: the frame drawn with the flipped state is now complete
     ShotCapture(dc, g_tsLive > 0.5f ? "shaders-on" : "shaders-off");
     g_tsLive = g_shotOrigLive;
-    g_abOff = false; ABRepush();
+    g_abOff = g_userOff; ABRepush();
     g_shotPhase = 0;
 }

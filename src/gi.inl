@@ -90,7 +90,7 @@ static void LoadGIConfig() {
     char ini[MAX_PATH]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir); char b[32];
     g_giEnable = GetPrivateProfileIntA("gi", "Enable", 1, ini); g_giRays = GetPrivateProfileIntA("gi", "Rays", 4, ini); g_giSteps = GetPrivateProfileIntA("gi", "Steps", 8, ini);
 #define F(key, def, var) GetPrivateProfileStringA("gi", key, def, b, sizeof b, ini); var = (float)atof(b);
-    F("Strength", "0.7", g_giStrength) F("Radius", "400", g_giRadius) F("Thickness", "120", g_giThick) F("TemporalBlend", "0.85", g_giBlend) F("SigmaL", "4", g_giSigmaL) F("SourceBlur", "0.15", g_giBlur) g_giNoiseCycle = GetPrivateProfileIntA("gi", "NoiseCycle", 8, ini); g_giMask = GetPrivateProfileIntA("gi", "ExcludeSources", 7, ini);
+    F("GrassLight", "0.1", g_giGrass) F("Strength", "0.7", g_giStrength) F("Radius", "400", g_giRadius) F("Thickness", "120", g_giThick) F("TemporalBlend", "0.85", g_giBlend) F("SigmaL", "4", g_giSigmaL) F("SourceBlur", "0.15", g_giBlur) g_giNoiseCycle = GetPrivateProfileIntA("gi", "NoiseCycle", 8, ini); g_giMask = GetPrivateProfileIntA("gi", "ExcludeSources", 7, ini);
     g_giCharOn = GetPrivateProfileIntA("gi", "Characters", 1, ini); F("CharacterColour", "0.0", g_giCharKeep) F("CharacterGI", "0.3", g_giCharGI) F("CharacterHeight", "160", g_giCharH) F("CharacterRadius", "70", g_giCharR)
     g_giChecker = GetPrivateProfileIntA("gi", "Checker", 0, ini); g_giAtrousFar = GetPrivateProfileIntA("gi", "AtrousFar", 0, ini); g_giMode = GetPrivateProfileIntA("gi", "Mode", 1, ini); g_giAtrous = GetPrivateProfileIntA("gi", "Atrous", 3, ini); g_giHizIter = GetPrivateProfileIntA("gi", "HiZIter", 0, ini); g_giProf = GetPrivateProfileIntA("gi", "Prof", 0, ini); g_giSweep = GetPrivateProfileIntA("gi", "Sweep", 0, ini); g_giDebugIni = GetPrivateProfileIntA("gi", "DebugView", 0, ini);
 #undef F
@@ -117,9 +117,9 @@ static void RunGI(GLuint depthTex, int w, int h) {
     float view[16] = { R[0], U[0], B[0], 0,  R[1], U[1], B[1], 0,  R[2], U[2], B[2], 0,
                        -(R[0]*cam[0] + R[1]*cam[1] + R[2]*cam[2]), -(U[0]*cam[0] + U[1]*cam[1] + U[2]*cam[2]), -(B[0]*cam[0] + B[1]*cam[1] + B[2]*cam[2]), 1 };
 
-    GLint prevFBO, prevVP[4], prevUnit, prevTex[5], prevVAO, prevBlendSrc, prevBlendDst; GLboolean prevDepthMask, prevColorMask[4];
+    GLint prevFBO, prevVP[4], prevUnit, prevTex[6], prevVAO, prevBlendSrc, prevBlendDst; GLboolean prevDepthMask, prevColorMask[4];
     gx.GetIntegerv(0x8CA6, &prevFBO); gx.GetIntegerv(0x0BA2, prevVP); gx.GetIntegerv(0x84E0, &prevUnit);
-    for (int i = 0; i < 5; i++) { o_glActiveTexture(0x84C0 + i); gx.GetIntegerv(0x8069, &prevTex[i]); }
+    for (int i = 0; i < 6; i++) { o_glActiveTexture(0x84C0 + i); gx.GetIntegerv(0x8069, &prevTex[i]); }
     gx.GetIntegerv(0x85B5, &prevVAO); gx.GetIntegerv(0x0BE1, &prevBlendSrc); gx.GetIntegerv(0x0BE0, &prevBlendDst);
     gx.GetBooleanv(0x0B72, &prevDepthMask); gx.GetBooleanv(0x0C23, prevColorMask);
     GLboolean eBlend = gx.IsEnabled(0x0BE2), eDepth = gx.IsEnabled(0x0B71), eCull = gx.IsEnabled(0x0B44), eScissor = gx.IsEnabled(0x0C11), eStencil = gx.IsEnabled(0x0B90);
@@ -190,7 +190,7 @@ static void RunGI(GLuint depthTex, int w, int h) {
     g_sceneModified = true;
 
     gx.BindVertexArray(prevVAO);
-    for (int i = 0; i < 5; i++) { o_glActiveTexture(0x84C0 + i); o_glBindTexture(0x0DE1, prevTex[i]); }
+    for (int i = 0; i < 6; i++) { o_glActiveTexture(0x84C0 + i); o_glBindTexture(0x0DE1, prevTex[i]); }
     o_glActiveTexture(prevUnit);
     o_glBindFramebuffer(0x8D40, prevFBO); o_glViewport(prevVP[0], prevVP[1], prevVP[2], prevVP[3]); o_glUseProgram(prevProg);
     o_glBlendFunc(prevBlendSrc, prevBlendDst);
