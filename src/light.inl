@@ -22,6 +22,7 @@ static void LoadLightConfig() {
     LF("HemisphereAmount", "0.10", g_ltHemiAmt) LF("HemisphereStatic", "0.5", g_ltHemiStatic) LF("FoliageAmount", "0.10", g_ltFoliageAmt) LF("ShadowFill", "0.015", g_ltFill)
 #undef LF
     g_ltWaterShade = GetPrivateProfileIntA("light", "WaterShade", 0, ini);   // 0 = water keeps the engine's own shadow colour (#82: the tint turned shaded water blue next to the lilies), 1 = tint it like the ground
+    g_ltFoliageShade = GetPrivateProfileIntA("light", "PlantShade", 1, ini);   // 1 = shadows on flowers and leaves never get darker than in the original game
     g_ltView = GetPrivateProfileIntA("debug", "ShadowView", 0, ini);   // restart-only: 1 = show the shadow term alone (white = lit, black = shadow)
     g_shPlane = GetPrivateProfileIntA("shadows", "PlaneBias", 1, ini);   // #103: receiver-plane bias on by default (set 0 to revert)
     GetPrivateProfileStringA("shadows", "PlaneClamp", "0.004", b, sizeof b, ini); g_shPlaneClamp = (float)atof(b);
@@ -49,18 +50,19 @@ static bool LightRewriteFS(std::string& s) {
     EnsureLtDecl(s);
     std::string h = "const vec3 TY_LUM = vec3(0.2126, 0.7152, 0.0722);\n";
     if (doTint) {
-        h += "uniform float tyShadeOff;   // 1 = water draw ([light] WaterShade=0): plain engine shadow, no cool tint, extra depth or sky fill\n"
+        h += "uniform float tyShadeOff;   // 1 = water draw ([light] WaterShade=0): plain engine shadow, no cool tint, extra depth or sky fill; 2 = plant\n"
              "uniform vec4 tyBed[4]; uniform sampler2D tyBedTex; uniform sampler2D tyBedZ; float tySa = 0.0;   // pond bed pass, see BedFixGLSL\n"
              "vec3 TyShade(vec3 c, float sa, float lr) {\n"
-             "  sa = clamp(sa, 0.0, 1.0);\n"
-             "  tySa = sa * (1.0 - tyShadeOff);\n"
+             "  sa = clamp(sa, 0.0, 1.0); float off = tyShadeOff;\n"
+             "  if (off > 1.5) { lr = max(lr, 1.0 - 0.5 * sa); off = 0.6; }   // petals and leaves let light through: never darker than the original game's shadow, less tint\n"
+             "  tySa = sa * (1.0 - off);\n"
              "  sa = tySa;\n"
              "  c *= vec3(max(lr - sa * tyLt[5].w, 0.0)) * mix(vec3(1.0), tyLt[1].rgb, sa * tyLt[1].w);          // cool, sky-lit shade\n"
              "  float l = dot(c, TY_LUM);\n"
              "  c = max(mix(vec3(l), c, 1.0 + tyLt[3].w * sa), 0.0);                  // shade keeps (gains) saturation\n  return c + tyLt[5].rgb * sa;                                          // cool sky fill light (red surfaces get a violet-blue shade)\n"
              "}\n"
              "vec3 TyShadeFoliage(vec3 c, float sa, float lr) {\n"
-             "  sa = clamp(sa, 0.0, 1.0) * (1.0 - tyShadeOff); float f = tyLt[4].x;   // grass is not tagged\n"
+             "  sa = clamp(sa, 0.0, 1.0) * (tyShadeOff > 1.5 ? 1.0 : 1.0 - tyShadeOff); float f = tyLt[4].x;   // grass is not tagged\n"
              "  c *= vec3(mix(lr, 1.0, 0.25 * f)) * mix(vec3(1.0), tyLt[1].rgb, sa * tyLt[1].w * 0.5);   // leaves transmit light: shade is lifted\n"
              "  float l = dot(c, TY_LUM);\n"
              "  c = mix(vec3(l), c, 1.0 + tyLt[3].w * sa);\n"

@@ -9,7 +9,7 @@
 #include <mutex>
 #include <algorithm>
 #include "tex_tags.inc"
-enum { TF_KNOWN = 1, TF_EMISSIVE = 2, TF_TRANSPARENT = 4, TF_CHARACTER = 8, TF_DECAL = 16, TF_WATER = 32, TF_NOLIGHT = 64, TF_GRASS = 128 };   // TF_GRASS: grass blades by file name (bounce light, gi2.inl)
+enum { TF_KNOWN = 1, TF_EMISSIVE = 2, TF_TRANSPARENT = 4, TF_CHARACTER = 8, TF_DECAL = 16, TF_WATER = 32, TF_NOLIGHT = 64, TF_GRASS = 128 };   // TF_GRASS: grass, flowers and leaves by file name (bounce light, gi2.inl)
     // TF_DECAL: named in ini [decal] Names (not a CSV tag). TF_WATER: file name contains "water" (ini [fog] WaterBoost). TF_NOLIGHT: glows but is no light source (ini [emit] SkipNames)
 static int g_texUseLog;   // [tex] UseLog, texuse.inl
 static int g_texEnable = 1, g_texDebug = 0, g_texSkinTags = 1, g_texLogUnknown = 0;   // g_texLogUnknown: ini [tex] LogUnknown (default 0): draws per untagged texture, by name, every 600 frames
@@ -23,7 +23,7 @@ static int g_spillLog = 0; static std::unordered_map<GLuint, unsigned> g_spillCn
 static int g_decalClamp = 0; static float g_decalMax = 0.9f; static std::vector<std::string> g_decalNames;
 static std::vector<std::string> g_noLightNames;
 static std::vector<std::string> g_waterNames;   // [fog] WaterNames: lowercase substrings that also count as water (TF_WATER)
-static GLint g_progShadeOffLoc[kTexProgs]; static float g_progShadeOffLast[kTexProgs]; static GLint g_progBedLoc[kTexProgs]; static const int kBedUnit = 14, kBedZUnit = 13; static int g_ltWaterShade = 0;   // [light] WaterShade
+static GLint g_progShadeOffLoc[kTexProgs]; static float g_progShadeOffLast[kTexProgs]; static GLint g_progBedLoc[kTexProgs]; static const int kBedUnit = 14, kBedZUnit = 13; static int g_ltWaterShade = 0, g_ltFoliageShade = 1;   // [light] WaterShade
 static GLint g_progTyDecalLoc[kTexProgs]; static float g_progTyDecalLast[kTexProgs];
 static std::mutex g_texMu; static std::unordered_map<GLuint, std::string> g_texInfo;   // debug: id -> "name WxH"
 static unsigned g_texUploads, g_texNamed, g_texTagged, g_texReads;
@@ -217,7 +217,7 @@ static void TexOnUpload(GLuint id, int lvl, GLenum ifmt, int w, int h, const voi
         std::string low = nm; for (auto& c : low) c = (char)tolower((unsigned char)c);
         if (low.find("water") != std::string::npos) fl |= TF_WATER;
         auto hasW = [&](const char* w) { return low.find(w) != std::string::npos; };
-        if ((hasW("grass") && !hasW("grnd") && !hasW("ground") && !hasW("grasshopper") && !hasW("trunk")) || hasW("spinafex") || hasW("frond") || hasW("fern") || hasW("reeds")) fl |= TF_GRASS;
+        if ((hasW("grass") && !hasW("grnd") && !hasW("ground") && !hasW("grasshopper") && !hasW("trunk")) || hasW("spinafex") || hasW("frond") || hasW("fern") || hasW("lily") || hasW("lillys") || hasW("flower") || hasW("petal") || hasW("leaf") || hasW("leaves") || hasW("reeds")) fl |= TF_GRASS;
         if (g_texSurfArr && g_texSurfaceBump) {
             uint8_t s = g_texSurfArr[id] = SurfaceOfName(low); static std::set<std::string> seen;   // names nobody has sorted yet, for the lists above
             if (s == SURF_ANY && !(fl & (TF_CHARACTER | TF_EMISSIVE)) && low.compare(0, 3, "fe_") && seen.size() < 600 && seen.insert(low).second) logf("[surface] not sorted: %s", low.c_str());
@@ -259,7 +259,7 @@ static void TexSetDecal(GLuint p, GLuint tex) {
 // Water draws keep the engine's plain shadow (light.inl, TyShade). Named water only: other see-through surfaces (leaf cards, glass) keep the cool shade.
 static void TexSetShadeOff(GLuint p, GLuint tex) {
     GLint loc = g_progShadeOffLoc[p]; if (loc < 0) return;
-    float v = !g_ltWaterShade && (TexFlags(tex) & TF_WATER) && MatPolicy(tex).waterTag ? 1.0f : 0.0f;
+    float v = !g_ltWaterShade && (TexFlags(tex) & TF_WATER) && MatPolicy(tex).waterTag ? 1.0f : (TexFlags(tex) & TF_GRASS) && g_ltFoliageShade ? 2.0f : 0.0f;
     if (g_progShadeOffLast[p] == v) return;
     typedef void(WINAPI* pu1_t)(GLuint, GLint, GLfloat); static pu1_t pu1 = (pu1_t)o_wglGetProcAddress("glProgramUniform1f");
     if (!pu1) return;
