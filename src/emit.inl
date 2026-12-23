@@ -32,9 +32,9 @@ static struct { GLint fbo, readFbo, vp[4], vao, prog, bs, bd, depthFunc, unit, t
 static void LoadEmitConfig() {
     char ini[MAX_PATH]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
     g_emitEnable = GetPrivateProfileIntA("emit", "Enable", 0, ini); g_emitMax = GetPrivateProfileIntA("emit", "MaxEmitters", 16, ini);
-    char b[32]; GetPrivateProfileStringA("emit", "Strength", "1.0", b, sizeof b, ini); g_emitStrength = (float)atof(b);
+    char b[32]; GetPrivateProfileStringA("emit", "Strength", "2.5", b, sizeof b, ini); g_emitStrength = (float)atof(b);
     GetPrivateProfileStringA("emit", "Radius", "12", b, sizeof b, ini); g_emitRadius = (float)atof(b);
-    GetPrivateProfileStringA("emit", "Spread", "2.0", b, sizeof b, ini); g_emitSpread = (float)atof(b); if (!(g_emitSpread >= 0.25f)) g_emitSpread = 0.25f; if (g_emitSpread > 4.0f) g_emitSpread = 4.0f;
+    GetPrivateProfileStringA("emit", "Spread", "3.0", b, sizeof b, ini); g_emitSpread = (float)atof(b); if (!(g_emitSpread >= 0.25f)) g_emitSpread = 0.25f; if (g_emitSpread > 4.0f) g_emitSpread = 4.0f;
     g_emitComp = GetPrivateProfileIntA("emit", "Compensate", 0, ini);
     g_emitAuto = GetPrivateProfileIntA("emit", "AutoUntagged", 0, ini);
     if (g_emitMax < 0) g_emitMax = 0;
@@ -166,7 +166,7 @@ static void EmitQBegin() {
         if (!emGenQ || !emBeginQ || !emEndQ || !emGetQ) { g_emitQFail = true; logf("[emit] occlusion query entry points missing: ranking off, draw order cap"); }
         else emGenQ(kEmitOrdMax, g_emitQ);
     }
-    if (g_emitQFail) return;
+    if (g_emitQFail || g_emitQPend[k]) return;   // still waiting for the last result: starting the query again every frame threw it away, so nothing was ever ranked
     g_emitQPend[k] = g_frame + 1; emBeginQ(0x8914 /*SAMPLES_PASSED*/, g_emitQ[k]); g_emitQOpen = true;
 }
 static void EmitQEnd() { if (g_emitQOpen) { emEndQ(0x8914); g_emitQOpen = false; } }
@@ -184,7 +184,7 @@ static void EmitRankPoll() {
     for (int k = 0; k < kEmitOrdMax; k++) if (g_emitScoreKnown[k]) idx[n++] = k;
     std::sort(idx, idx + n, [](int a, int b) { return g_emitScore[a] > g_emitScore[b]; });
     for (int k = 0; k < kEmitOrdMax; k++) g_emitKeep[k] = !g_emitScoreKnown[k];
-    for (int i = 0; i < n && i < g_emitMax; i++) g_emitKeep[idx[i]] = true;
+    for (int i = 0; i < n && i < g_emitMax && g_emitScore[idx[i]]; i++) g_emitKeep[idx[i]] = true;   // no visible sample = no splat
 }
 
 // Called before an emitter draw has been issued (the caller then re-issues the draw with the original gl call, and calls EmitEnd).
@@ -268,6 +268,7 @@ static void RunEmit(int w, int h) {
     blend = gx.IsEnabled(0x0BE2); depth = gx.IsEnabled(0x0B71); cull = gx.IsEnabled(0x0B44); stencil = gx.IsEnabled(0x0B90); scissor = gx.IsEnabled(0x0C11);
     gx.BindVertexArray(g_emitVao);
     o_glDisable(0x0B71); o_glDisable(0x0B44); o_glDisable(0x0B90); o_glDisable(0x0C11); o_glDepthMask(0);
+    o_glDisable(0x0BE2);   // the engine leaves blending on here: the passes then piled up on last frame's picture and washed out the whole screen
     // 6 separable passes (H, V at 1/9, 1/3 and the full step: a wide step on an unblurred source leaves a grid of copies) ping-ponging between the two textures; the result ends in g_emitTex[0]
     GLuint src = g_emitTex[0], dst = g_emitTex[1];
     o_glUseProgram(g_emitProgBlur); int locSrc = o_glGetUniformLocation(g_emitProgBlur, "u_src"), locDir = o_glGetUniformLocation(g_emitProgBlur, "u_dir");

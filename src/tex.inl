@@ -113,7 +113,10 @@ static void LoadTexTags() {
 struct TexHandle { HANDLE h; int kind; std::string name; uint64_t pos; };   // kind 1 = Data_PC.rkv, 2 = loose .dds
 static std::vector<TexHandle> g_texHandles;
 struct TexRead { const BYTE* b; size_t n; const char* name; };
-static TexRead g_texRing[8192]; static unsigned g_texRingW;
+// The game reads HD-sized blocks (up to 64 MB) from Data_PC.rkv at the offset of one small texture, so one read overlaps up to 851 entries, and it reads a whole
+// level before it uploads the first texture: 11749 entries for Rainbow Cliffs. With 8192 the first 55 textures (portal_01.dds, fx_091.dds, ...) had lost their name.
+static const unsigned kTexRing = 65536;   // power of two
+static TexRead g_texRing[kTexRing]; static unsigned g_texRingW;
 typedef HANDLE(WINAPI* CreateFileW_t)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 typedef BOOL(WINAPI* CloseHandle_t)(HANDLE);
 typedef BOOL(WINAPI* SetFilePointerEx_t)(HANDLE, LARGE_INTEGER, PLARGE_INTEGER, DWORD);
@@ -145,7 +148,7 @@ static BOOL WINAPI h_SetFilePointerEx(HANDLE h, LARGE_INTEGER d, PLARGE_INTEGER 
     }
     return r;
 }
-static void TexRingAdd(const BYTE* b, size_t n, const char* name) { TexRead& e = g_texRing[g_texRingW++ & 8191]; e.b = b; e.n = n; e.name = name; }
+static void TexRingAdd(const BYTE* b, size_t n, const char* name) { TexRead& e = g_texRing[g_texRingW++ & (kTexRing - 1)]; e.b = b; e.n = n; e.name = name; }
 static const char* TexNameOfEntry(unsigned idx) { return kTagNames[idx].n; }
 static BOOL WINAPI h_ReadFile(HANDLE h, LPVOID buf, DWORD n, LPDWORD got, LPOVERLAPPED ov) {
     if (g_texHandles.empty()) return o_ReadFile(h, buf, n, got, ov);
@@ -185,11 +188,11 @@ static void TexOnUpload(GLuint id, int lvl, GLenum ifmt, int w, int h, const voi
     const char* nm = nullptr;
     { std::lock_guard<std::mutex> lk(g_texMu);
       const BYTE* p = (const BYTE*)px;
-      for (unsigned i = 0; i < 8192; i++) { const TexRead& e = g_texRing[(g_texRingW - 1 - i) & 8191]; if (!e.name) break; if (p >= e.b && p < e.b + e.n) { nm = e.name; break; } } }
+      for (unsigned i = 0; i < kTexRing; i++) { const TexRead& e = g_texRing[(g_texRingW - 1 - i) & (kTexRing - 1)]; if (!e.name) break; if (p >= e.b && p < e.b + e.n) { nm = e.name; break; } } }
     uint8_t fl = 0;
     if (!nm && g_texDebug && bytes > 0) {   // diagnose: nearest earlier ring buffer and the last 3 reads
         std::lock_guard<std::mutex> lk(g_texMu); const BYTE* p = (const BYTE*)px; const TexRead* best = nullptr;
-        for (unsigned i = 0; i < 8192; i++) { const TexRead& e = g_texRing[(g_texRingW - 1 - i) & 8191]; if (!e.name) break; if (e.b <= p && (!best || e.b > best->b)) best = &e; }
+        for (unsigned i = 0; i < kTexRing; i++) { const TexRead& e = g_texRing[(g_texRingW - 1 - i) & (kTexRing - 1)]; if (!e.name) break; if (e.b <= p && (!best || e.b > best->b)) best = &e; }
         logf("[tex] MISS id=%u px=%p nearest=%p+%u %s ringW=%u", id, px, best ? best->b : nullptr, best ? (unsigned)best->n : 0, best ? best->name : "-", g_texRingW);
     }
     if (nm) { g_texNamed++; auto it = g_tagByName.find(nm); if (it != g_tagByName.end()) { fl = it->second; if (fl & TF_KNOWN) g_texTagged++; }
