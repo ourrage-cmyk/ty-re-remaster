@@ -396,6 +396,8 @@ static const char* kComposite = R"(
 in vec2 uv; out vec4 o;
 uniform sampler2D u_ao; uniform sampler2D u_color; uniform vec2 u_halfSize; uniform float u_strength; uniform float u_power; uniform int u_debug; uniform float u_mbScale;
 uniform vec3 u_cam; uniform vec4 u_fogC; uniform float u_atmD; uniform float u_atmF; uniform float u_atmM; uniform float u_fogFade; uniform float u_fogPow; uniform float u_fadeS; uniform float u_fadeE;
+uniform sampler2D u_mark; uniform sampler2D u_markCol; uniform float u_plant;   // mark layer (layers.inl); least light contact shading leaves on a plant, 0 = no limit
+float Plant(vec2 q, float d) { float m = texture(u_mark, q).r; return m < 0.99999 && abs(m - d) < 0.02 * (1.0 - d) + 2e-6 && texture(u_markCol, q).r > 0.5 ? 1.0 : 0.0; }
 void main() {
   if (u_debug == 2) { o = texture(u_ao, uv); return; }          // normals were written straight to the AO target
   if (u_debug == 3) { o = vec4(vec3(texture(u_ao, uv).r), 1); return; }
@@ -429,6 +431,10 @@ void main() {
   vec3 a = 2.0404 * rho - 0.3324, b = -4.7951 * rho + 0.6417, c = 2.7552 * rho + 0.6903;
   vec3 g = max(vec3(ao), ((ao * a + b) * ao + c) * ao);
   vec3 m = mix(vec3(1.0), g, u_strength);
+  if (u_plant > 0.0 && d < 0.99999) {   // petals and leaves are thin and let light through: next to each other they would turn black
+    vec2 e = 1.0 / u_fullSize;
+    if (Plant(uv, d) + Plant(uv + vec2(e.x, e.y), d) + Plant(uv - vec2(e.x, e.y), d) + Plant(uv + vec2(e.x, -e.y), d) + Plant(uv - vec2(e.x, -e.y), d) > 0.5) m = u_plant + (1.0 - u_plant) * m;
+  }
   if (u_debug == 1) { o = vec4(vec3(ao), 1); return; }
   o = vec4(m, 1.0);
 }
@@ -464,7 +470,7 @@ static struct {
     GLuint progPre0, progPreN, progAO2, texD; bool v2ok;
     int histIdx; bool histValid; unsigned lastFrame; float prevVP[16], prevCam[3];
 } ao;
-static float g_aoRadius2 = 400.0f, g_aoWide = 1.0f; static float g_aoRadius = 60.0f, g_aoStrength = 0.60f, g_aoPower = 1.0f, g_aoBlend = 0.92f, g_aoMB = 0.6f, g_aoThin = 0.5f;
+static float g_aoRadius2 = 400.0f, g_aoWide = 1.0f; static float g_aoRadius = 60.0f, g_aoStrength = 0.60f, g_aoPower = 1.0f, g_aoBlend = 0.92f, g_aoMB = 0.6f, g_aoThin = 0.5f, g_aoPlant = 0.85f;   // [ao] PlantLight
 static int g_aoSlices = 3, g_aoSteps = 6, g_aoZMode = 0, g_aoEnable = 1, g_aoTemporal = 1;
 static int g_aoWSlices = 0, g_aoNoiseFrames = 64, g_aoBlurR = 2; static float g_aoBlurK = 0.15f; static int g_aoTMode = 1; static float g_aoFogFade = 1.0f, g_aoFogPow = 2.0f; static bool g_aoOffFile; static int g_aoDebugIni; static float g_aoMipOff = 3.15f; static int g_aoLegacy = 0;
 static float g_aoFadeS = 0.0f, g_aoFadeE = 0.0f;   // [ao] FadeStart / FadeEnd: view distance where AO fades out (FadeEnd 0 = off)
@@ -495,6 +501,7 @@ static void LoadAOConfig() {
     GetPrivateProfileStringA("ao", "Radius", "60", b, sizeof b, ini); g_aoRadius = (float)atof(b);
     GetPrivateProfileStringA("ao", "Thin", "0.5", b, sizeof b, ini); g_aoThin = (float)atof(b);
     GetPrivateProfileStringA("ao", "TemporalBlend", "0.92", b, sizeof b, ini); g_aoBlend = (float)atof(b);
+    GetPrivateProfileStringA("ao", "PlantLight", "0.85", b, sizeof b, ini); g_aoPlant = (float)atof(b); g_aoPlant = g_aoPlant < 0 ? 0 : g_aoPlant > 1 ? 1 : g_aoPlant;
     GetPrivateProfileStringA("ao", "MultiBounce", "0.6", b, sizeof b, ini); g_aoMB = (float)atof(b);
     g_aoTemporal = GetPrivateProfileIntA("ao", "Temporal", 1, ini);
     GetPrivateProfileStringA("ao", "Strength", "0.60", b, sizeof b, ini); g_aoStrength = (float)atof(b);
@@ -585,9 +592,9 @@ static void RunAO(GLuint depthTex, int w, int h) {
                        -(R[0]*cam[0] + R[1]*cam[1] + R[2]*cam[2]), -(U[0]*cam[0] + U[1]*cam[1] + U[2]*cam[2]), -(B[0]*cam[0] + B[1]*cam[1] + B[2]*cam[2]), 1 };
 
     // ---- save state
-    GLint prevFBO, prevVP[4], prevUnit, prevTex[3], prevVAO, prevBlendSrc, prevBlendDst; GLboolean prevDepthMask, prevColorMask[4];
+    GLint prevFBO, prevVP[4], prevUnit, prevTex[5], prevVAO, prevBlendSrc, prevBlendDst; GLboolean prevDepthMask, prevColorMask[4];
     gx.GetIntegerv(0x8CA6 /*FRAMEBUFFER_BINDING*/, &prevFBO); gx.GetIntegerv(0x0BA2, prevVP); gx.GetIntegerv(0x84E0 /*ACTIVE_TEXTURE*/, &prevUnit);
-    for (int i = 0; i < 3; i++) { o_glActiveTexture(0x84C0 + i); gx.GetIntegerv(0x8069 /*TEXTURE_BINDING_2D*/, &prevTex[i]); }
+    for (int i = 0; i < 5; i++) { o_glActiveTexture(0x84C0 + i); gx.GetIntegerv(0x8069 /*TEXTURE_BINDING_2D*/, &prevTex[i]); }
     gx.GetIntegerv(0x85B5 /*VERTEX_ARRAY_BINDING*/, &prevVAO); gx.GetIntegerv(0x0BE1 /*BLEND_SRC*/, &prevBlendSrc); gx.GetIntegerv(0x0BE0 /*BLEND_DST*/, &prevBlendDst);
     gx.GetBooleanv(0x0B72 /*DEPTH_WRITEMASK*/, &prevDepthMask); gx.GetBooleanv(0x0C23 /*COLOR_WRITEMASK*/, prevColorMask);
     GLboolean eBlend = gx.IsEnabled(0x0BE2), eDepth = gx.IsEnabled(0x0B71), eCull = gx.IsEnabled(0x0B44), eScissor = gx.IsEnabled(0x0C11), eStencil = gx.IsEnabled(0x0B90);
@@ -703,6 +710,9 @@ static void RunAO(GLuint depthTex, int w, int h) {
     U1f(ao.progComp, "u_strength", g_aoStrength); U1f(ao.progComp, "u_power", g_aoPower); U1i(ao.progComp, "u_debug", g_aoDebug); U1f(ao.progComp, "u_mbScale", g_aoMB);
     o_glActiveTexture(0x84C0); o_glBindTexture(0x0DE1, depthTex);
     o_glActiveTexture(0x84C1); o_glBindTexture(0x0DE1, aoResult);
+    bool plants = g_aoPlant > 0 && g_markLayer.col && g_markLayer.frame == g_frame;
+    U1f(ao.progComp, "u_plant", plants ? g_aoPlant : 0.0f); U1i(ao.progComp, "u_mark", 3); U1i(ao.progComp, "u_markCol", 4);
+    if (plants) { o_glActiveTexture(0x84C3); o_glBindTexture(0x0DE1, g_markLayer.dep); o_glActiveTexture(0x84C4); o_glBindTexture(0x0DE1, g_markLayer.col); }
     o_glActiveTexture(0x84C2); o_glBindTexture(0x0DE1, g_colorCopyTex);
     if (!g_aoDebug) { o_glEnable(0x0BE2); o_glBlendFunc(0 /*ZERO*/, 0x0300 /*SRC_COLOR*/); }
     if (!(g_aoExp & 2)) AODraw();
@@ -712,7 +722,7 @@ static void RunAO(GLuint depthTex, int w, int h) {
 
     // ---- restore state
     gx.BindVertexArray(prevVAO);
-    for (int i = 0; i < 3; i++) { o_glActiveTexture(0x84C0 + i); o_glBindTexture(0x0DE1, prevTex[i]); }
+    for (int i = 0; i < 5; i++) { o_glActiveTexture(0x84C0 + i); o_glBindTexture(0x0DE1, prevTex[i]); }
     o_glActiveTexture(prevUnit);
     o_glBindFramebuffer(0x8D40, prevFBO); o_glViewport(prevVP[0], prevVP[1], prevVP[2], prevVP[3]);
     o_glUseProgram(prevProg);

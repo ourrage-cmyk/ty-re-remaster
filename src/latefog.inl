@@ -11,6 +11,7 @@ static const int kLateUnit = 15;                        // highest unit every GL
 static unsigned g_lateVolFrame = ~0u;                   // frame in which RunAtmos left a valid volume bound
 static float g_lateBlock[4][4];                         // [0] mode, volA, maxDist, slices  [1] 1/w, 1/h, 1/p00, 1/p11  [2] haze rgb, fog saturation  [3] hue lock, desaturation, lift
 static GLint g_lateLoc1[8192]; static unsigned char g_lateMode[8192]; static unsigned g_lateStamp[8192]; static unsigned g_lateDraws;
+static std::string BedFixGLSL(const std::string& s, const char* out, const char* tex2d);   // light.inl
 static bool GLAtLeast(int wantMaj, int wantMin);          // tess.inl
 typedef void(WINAPI* lfU1i_t)(GLuint, GLint, GLint); typedef void(WINAPI* lfU4v_t)(GLuint, GLint, GLsizei, const GLfloat*);
 static lfU1i_t lfU1i; static lfU4v_t lfU4v;
@@ -65,7 +66,8 @@ static bool LateFogRewriteFS(std::string& s) {
     s.replace(m, 9, "void tyMain0");
     std::string fn = std::string("\n#define TY_TEX3D ") + (ver >= 130 ? "texture" : "texture3D") + kLateFogFn;
     s.insert(m, fn);
-    s += std::string("\nvoid main() { tyMain0(); if (tyFog[0].x > 0.5) ") + out + " = TyLateFog(" + out + "); }\n";
+    s += std::string("\nvoid main() { tyMain0(); if (tyFog[0].x > 0.5) ") + out + " = TyLateFog(" + out + ");"
+      + (s.find("uniform vec4 tyBed[4];") != std::string::npos ? BedFixGLSL(s, out, ver >= 130 ? "texture" : "texture2D") : "") + " }\n";
     return true;
 }
 static void LateFogOnLink(GLuint p) {
@@ -91,10 +93,11 @@ static void LateVolSet(GLuint p, int mode) {
 // Before every engine draw. Returns true when this draw is fogged through the volume (the old engine-fog multipliers must then stay out).
 static bool LateVolDraw() {
     GLuint p = g_curProg; if (p >= 8192 || !g_lateLoc1[p]) return false;
-    bool late = g_lateVol && g_lateVolFrame == g_frame && g_curFBO == 0 && g_fxDoneFrame != g_frame;
+    bool late = g_lateVol && g_lateVolFrame == g_frame && g_curFBO == 0 && g_fxDoneFrame != g_frame && !DrawIsText();   // text in the world stays clear of the fog
     LateVolSet(p, late ? LateBlendMode() : LV_OFF);
     if (late) g_lateDraws++;
     return late;
 }
-// The emitter splat re-draws a late emitter into the glow buffer: that draw is additive whatever the engine's blend mode was.
-static void LateVolSplat(bool begin) { GLuint p = g_curProg; if (p < 8192 && g_lateLoc1[p] && g_lateMode[p] != LV_OFF) LateVolSet(p, begin ? LV_ADD : LateBlendMode()); }
+// The second draw of a glowing thing into the emission buffer is not fogged: a lamp is as strong in haze as without it.
+static bool g_lateSplat;
+static void LateVolSplat(bool begin) { GLuint p = g_curProg; if (p < 8192 && g_lateLoc1[p] && (begin ? (g_lateSplat = g_lateMode[p] != LV_OFF) : g_lateSplat)) LateVolSet(p, begin ? LV_OFF : LateBlendMode()); }

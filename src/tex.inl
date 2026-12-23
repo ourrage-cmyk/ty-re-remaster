@@ -9,7 +9,8 @@
 #include <mutex>
 #include <algorithm>
 #include "tex_tags.inc"
-enum { TF_KNOWN = 1, TF_EMISSIVE = 2, TF_TRANSPARENT = 4, TF_CHARACTER = 8, TF_DECAL = 16, TF_WATER = 32, TF_NOLIGHT = 64 };   // TF_DECAL: named in ini [decal] Names (not a CSV tag). TF_WATER: file name contains "water" (ini [fog] WaterBoost). TF_NOLIGHT: glows but is no light source (ini [emit] SkipNames)
+enum { TF_KNOWN = 1, TF_EMISSIVE = 2, TF_TRANSPARENT = 4, TF_CHARACTER = 8, TF_DECAL = 16, TF_WATER = 32, TF_NOLIGHT = 64, TF_GRASS = 128 };   // TF_GRASS: grass, flowers and leaves by file name (bounce light, gi2.inl)
+    // TF_DECAL: named in ini [decal] Names (not a CSV tag). TF_WATER: file name contains "water" (ini [fog] WaterBoost). TF_NOLIGHT: glows but is no light source (ini [emit] SkipNames)
 static int g_texUseLog;   // [tex] UseLog, texuse.inl
 static int g_texEnable = 1, g_texDebug = 0, g_texSkinTags = 1, g_texLogUnknown = 0;   // g_texLogUnknown: ini [tex] LogUnknown (default 0): draws per untagged texture, by name, every 600 frames
 static const GLuint kTexProgs = 8192;
@@ -22,11 +23,27 @@ static int g_spillLog = 0; static std::unordered_map<GLuint, unsigned> g_spillCn
 static int g_decalClamp = 0; static float g_decalMax = 0.9f; static std::vector<std::string> g_decalNames;
 static std::vector<std::string> g_noLightNames;
 static std::vector<std::string> g_waterNames;   // [fog] WaterNames: lowercase substrings that also count as water (TF_WATER)
+static GLint g_progShadeOffLoc[kTexProgs]; static float g_progShadeOffLast[kTexProgs]; static GLint g_progBedLoc[kTexProgs]; static const int kBedUnit = 14, kBedZUnit = 13; static int g_ltWaterShade = 0, g_ltFoliageShade = 1;   // [light] WaterShade
 static GLint g_progTyDecalLoc[kTexProgs]; static float g_progTyDecalLast[kTexProgs];
 static std::mutex g_texMu; static std::unordered_map<GLuint, std::string> g_texInfo;   // debug: id -> "name WxH"
 static unsigned g_texUploads, g_texNamed, g_texTagged, g_texReads;
 
 static uint8_t* g_texFlagArr = nullptr;                           // flags by GL texture id (ids are small ints)
+// Bump and relief per surface, by file name (the game's names say what a surface is): 1 = as set, wood more, ground less. Chosen once when a texture is loaded.
+static int g_texSurfaceBump = 1; static float g_texWoodBump = 1.25f, g_texGroundBump = 0.4f;   // ini [pbr] SurfaceBump, WoodBump, GroundBump
+enum { SURF_ANY, SURF_WOOD, SURF_WALL, SURF_GROUND, SURF_TEXT };   // SURF_TEXT: a font, layers.inl
+ static uint8_t* g_texSurfArr = nullptr;
+static uint8_t SurfaceOfName(const std::string& n) {
+    auto has = [&](std::initializer_list<const char*> l) { for (const char* w : l) if (n.find(w) != std::string::npos) return true; return false; };
+    // names that say nothing, sorted by looking at them in the game (2026-12-23)
+    if (has({"ty0101_01", "ty0101_02", "ty0101_03", "ty0101_04", "ty0101_13", "ty_z1_011", "ty_z1_012", "ty_z1_27", "ty_z1_34", "prop_common_counter"})) return SURF_WOOD;
+    if (has({"ty_z2_003", "ty_z2_011", "ty_z2_012", "ty_z2_014", "ty_z2_046", "ty_z1_025", "ty_z1_58", "ty_z1_env_002", "ty_z1_env_003", "dessert01"})) return SURF_GROUND;
+    if (has({"ty_z2_009", "ty_z2_016", "ty_z1_46", "ty_z1_env_004", "prop_z1_concrete"})) return SURF_WALL;
+    if (has({"wood", "plank", "bark", "trunk", "fence", "crate", "bridge", "timber"}) || (has({"log"}) && !has({"logo"}))) return SURF_WOOD;
+    if (has({"wall", "cliff"}) && !has({"to_ground"})) return SURF_WALL;
+    if (has({"grnd", "ground", "dirt", "sand", "grass", "floor", "gravel", "pebble", "mud", "snow", "path"})) return SURF_GROUND;
+    return SURF_ANY;
+}
 static uint8_t* g_texClassArr = nullptr;                          // MatClass by GL texture id, filled at upload from the flags (0 = unknown)
 static const GLuint kTexArr = 1 << 18;
 static inline uint8_t TexFlags(GLuint id) { return (g_texEnable && g_texFlagArr && id < kTexArr) ? g_texFlagArr[id] : 0; }
@@ -71,7 +88,7 @@ static void LoadTexTags() {
     g_texUseLog = g_texEnable && GetPrivateProfileIntA("tex", "UseLog", 0, ini);
     g_spillLog = g_texEnable && GetPrivateProfileIntA("spill", "LogEmitters", 0, ini);   // #9 step 1: log additive draws per texture (every 600 frames)
     g_texSkinTags = g_texEnable && GetPrivateProfileIntA("tex", "SkinnedByTag", 1, ini);   // skinned shaders get the detail code too; tags switch it per draw
-    for (unsigned i = 0; i < kTexProgs; i++) g_progTyTexLoc[i] = g_progTyWaterLoc[i] = g_progTyDecalLoc[i] = -1;
+    for (unsigned i = 0; i < kTexProgs; i++) g_progTyTexLoc[i] = g_progTyWaterLoc[i] = g_progTyDecalLoc[i] = g_progShadeOffLoc[i] = g_progBedLoc[i] = -1;
     g_decalClamp = GetPrivateProfileIntA("decal", "Clamp", 1, ini);   // #8: footprint glow capped by default
     char dv[32]; GetPrivateProfileStringA("decal", "Max", "0.9", dv, sizeof dv, ini); g_decalMax = (float)atof(dv);
     char dn[512]; GetPrivateProfileStringA("decal", "Names", "ty_footprint.dds,ty_footprint2.dds", dn, sizeof dn, ini);
@@ -85,6 +102,7 @@ static void LoadTexTags() {
     g_waterNames.clear(); { char wn[512]; GetPrivateProfileStringA("fog", "WaterNames", "", wn, sizeof wn, ini);
       for (char* t = strtok(wn, ","); t; t = strtok(nullptr, ",")) { std::string x = t; while (!x.empty() && x.front() == ' ') x.erase(0, 1); while (!x.empty() && x.back() == ' ') x.pop_back(); for (auto& c : x) c = (char)tolower((unsigned char)c); if (!x.empty()) g_waterNames.push_back(x); } }
     if (!g_texFlagArr) g_texFlagArr = (uint8_t*)calloc(kTexArr, 1);
+    if (!g_texSurfArr) g_texSurfArr = (uint8_t*)calloc(kTexArr, 1);
     if (!g_texClassArr) g_texClassArr = (uint8_t*)calloc(kTexArr, 1);
     g_tagByName.clear();
     for (auto& e : kTagNames) g_tagByName[e.n] = e.f;
@@ -189,7 +207,7 @@ static void TexOnUpload(GLuint id, int lvl, GLenum ifmt, int w, int h, const voi
     { std::lock_guard<std::mutex> lk(g_texMu);
       const BYTE* p = (const BYTE*)px;
       for (unsigned i = 0; i < kTexRing; i++) { const TexRead& e = g_texRing[(g_texRingW - 1 - i) & (kTexRing - 1)]; if (!e.name) break; if (p >= e.b && p < e.b + e.n) { nm = e.name; break; } } }
-    uint8_t fl = 0;
+    uint8_t fl = 0; if (g_texSurfArr) g_texSurfArr[id] = SURF_ANY;
     if (!nm && g_texDebug && bytes > 0) {   // diagnose: nearest earlier ring buffer and the last 3 reads
         std::lock_guard<std::mutex> lk(g_texMu); const BYTE* p = (const BYTE*)px; const TexRead* best = nullptr;
         for (unsigned i = 0; i < kTexRing; i++) { const TexRead& e = g_texRing[(g_texRingW - 1 - i) & (kTexRing - 1)]; if (!e.name) break; if (e.b <= p && (!best || e.b > best->b)) best = &e; }
@@ -199,6 +217,12 @@ static void TexOnUpload(GLuint id, int lvl, GLenum ifmt, int w, int h, const voi
         if (g_decalClamp && std::find(g_decalNames.begin(), g_decalNames.end(), std::string(nm)) != g_decalNames.end()) fl |= TF_DECAL;
         std::string low = nm; for (auto& c : low) c = (char)tolower((unsigned char)c);
         if (low.find("water") != std::string::npos) fl |= TF_WATER;
+        auto hasW = [&](const char* w) { return low.find(w) != std::string::npos; };
+        if ((hasW("grass") && !hasW("grnd") && !hasW("ground") && !hasW("grasshopper") && !hasW("trunk")) || hasW("spinafex") || hasW("frond") || hasW("fern") || hasW("lily") || hasW("lillys") || hasW("flower") || hasW("petal") || hasW("leaf") || hasW("leaves") || hasW("reeds")) fl |= TF_GRASS;
+        if (g_texSurfArr && g_texSurfaceBump) {
+            uint8_t s = g_texSurfArr[id] = SurfaceOfName(low); static std::set<std::string> seen;   // names nobody has sorted yet, for the lists above
+            if (s == SURF_ANY && !(fl & (TF_CHARACTER | TF_EMISSIVE)) && low.compare(0, 3, "fe_") && seen.size() < 600 && seen.insert(low).second) logf("[surface] not sorted: %s", low.c_str());
+        }
         for (const std::string& wn : g_waterNames) if (low.find(wn) != std::string::npos) { fl |= TF_WATER; break; }
         for (const std::string& sn : g_noLightNames) if (low.find(sn) != std::string::npos) { fl |= TF_NOLIGHT; break; } }
     g_texFlagArr[id] = fl; g_texClassArr[id] = MatClassOfFlags(fl);
@@ -233,14 +257,27 @@ static void TexSetDecal(GLuint p, GLuint tex) {
     if (!pu1) return;
     pu1(p, loc, v); g_progTyDecalLast[p] = v;
 }
+// Water draws keep the engine's plain shadow (light.inl, TyShade). Named water only: other see-through surfaces (leaf cards, glass) keep the cool shade.
+static void TexSetShadeOff(GLuint p, GLuint tex) {
+    GLint loc = g_progShadeOffLoc[p]; if (loc < 0) return;
+    float v = !g_ltWaterShade && (TexFlags(tex) & TF_WATER) && MatPolicy(tex).waterTag ? 1.0f : (TexFlags(tex) & TF_GRASS) && g_ltFoliageShade ? 2.0f : g_textClear && g_texSurfArr && tex < kTexArr && g_texSurfArr[tex] == SURF_TEXT ? 3.0f : 0.0f;
+    if (g_progShadeOffLast[p] == v) return;
+    typedef void(WINAPI* pu1_t)(GLuint, GLint, GLfloat); static pu1_t pu1 = (pu1_t)o_wglGetProcAddress("glProgramUniform1f");
+    if (!pu1) return;
+    pu1(p, loc, v); g_progShadeOffLast[p] = v;
+}
 static void TexDrawPrep() {
     GLuint p = g_curProg; if (p >= kTexProgs) return;
     GLuint tex = g_bound2D[g_progDiffUnit[p] & 31];
     if (g_decalClamp) TexSetDecal(p, tex);   // before the tyTex early-out: decal programs may have no PBR header
+    TexSetShadeOff(p, tex);   // also before it: shadow-only programs have no PBR header
     GLint loc = g_progTyTexLoc[p]; if (loc < 0) return;
     if (!g_progKind[p]) g_progKind[p] = g_skinProgs.count(p) ? 1 : 2;
     uint8_t cls = MatClass(tex); const MatRow& row = kMatPolicy[cls]; float v;
     if (row.noRelief) v = 1.0f; else if (g_progKind[p] == 1) v = (cls == MC_UNKNOWN) ? 1.0f : 0.0f; else v = 0.0f;
+    if (g_textClear && g_texSurfArr && tex < kTexArr && g_texSurfArr[tex] == SURF_TEXT) v = 1.0f;   // text: no bump, no shine
+    if (v == 0.0f && g_texSurfaceBump && g_texSurfArr && tex < kTexArr) {   // the same uniform carries the strength: 1 - tyTex. 0.0001 = named, 0 = unknown (the shader then looks at the slope)
+        uint8_t s = g_texSurfArr[tex]; v = s == SURF_WOOD ? 1.0f - g_texWoodBump : s == SURF_GROUND ? 1.0f - g_texGroundBump : s == SURF_WALL ? 0.0001f : 0.0f; }
     if ((g_texDebug || g_texLogUnknown) && cls == MC_UNKNOWN && tex < kTexArr) g_texUntagCnt[tex]++;
     g_texDraws++; if (row.character) g_texDrawChar++; else if (cls != MC_UNKNOWN) g_texDrawKnown++; else g_texDrawUnknown++;
     TexSetWater(p, tex);

@@ -20,14 +20,15 @@ static unsigned char* g_ovPix;                  // BGRA, bottom-up (the order gl
 static int g_ovW, g_ovH;                        // bitmap size at the current scale
 static const int OV_W = 500, OV_LH = 25, OV_PAD = 12, OV_FIXED = 3;   // fixed rows: title and two hint lines
 
-enum { OV_FLOAT, OV_INT, OV_ONOFF, OV_HEAD, OV_ACT };
+enum { OV_FLOAT, OV_INT, OV_ONOFF, OV_HEAD, OV_ACT, OV_ALL };   // OV_ALL: every effect at once, for a comparison with the original game; not written to the ini
 // def must match the default in the owning Load*Config(): it is what the renderer uses, and what is shown, while the key is missing from the ini.
 struct OvItem { int type; const char* label; const char* sec; const char* key; float def, lo, hi, step; };
 static const OvItem g_ovItems[] = {
+    {OV_ALL,   "All effects (off = original)", "", "all", 1, 0, 1, 1},
     {OV_HEAD,  "Fog"},
     {OV_ONOFF, "Volumetric fog",        "atmos", "Enable",       1, 0, 1, 1},
-    {OV_FLOAT, "Fog strength",          "atmos", "Intensity",    2.5f, 0, 4, 0.1f},
-    {OV_FLOAT, "Extra fog looking down","atmos", "DownDensity",  3, 1, 20, 0.5f},
+    {OV_FLOAT, "Fog strength",          "atmos", "Intensity",    2.5f, 0, 12, 0.25f},
+    {OV_FLOAT, "Extra fog looking down","atmos", "DownDensity",  1, 1, 20, 0.5f},
     {OV_FLOAT, "Sun shafts",            "atmos", "ShaftContrast",0.5f, 0, 1, 0.05f},
     {OV_ONOFF, "Fog on fire and water", "fog",   "LateVolume",   1, 0, 1, 1},
     {OV_FLOAT, "Fog distance (game)",   "fog",   "Distance",     1, 0.25f, 4, 0.05f},
@@ -52,6 +53,7 @@ static const OvItem g_ovItems[] = {
     {OV_ONOFF, "Glowing things give light", "emit", "Enable",    0, 0, 1, 1},
     {OV_FLOAT, "Strength",              "emit", "Strength",      2.5f, 0, 6, 0.25f},
     {OV_FLOAT, "Reach",                 "emit", "Spread",        3, 0.25f, 4, 0.25f},
+    {OV_INT,   "Lights with shadows",   "emit", "Shadows",       4, 0, 8, 1},
     {OV_HEAD,  "Surfaces and water"},
     {OV_FLOAT, "Surface relief",        "pbr", "DetailStrength", 1, 0, 2, 0.1f},
     {OV_FLOAT, "Bump strength",         "pbr", "NormalStrength", 1, 0, 2, 0.1f},
@@ -116,6 +118,11 @@ static void OvSetVal(int i, float v) {
     OvWriteIni(it, t);
     OvReload(it);
 }
+static void OvSetAll(bool on) {                  // all effects on or off at once; the settings stay as they are
+    if (on == !g_userOff) return;
+    g_userOff = !on; g_abOff = g_userOff; g_tsLive = on ? 1.0f : 0.0f; PushLiveUniforms(); logf("[overlay] everything %s", on ? "on" : "off (original game)");
+}
+static bool g_ovAllAtOpen = true, g_ovReopen;    // g_ovReopen: the panel comes back when the pictures or the recording are done
 static void OvMove(int dir) {                    // next row that can be selected; headings are skipped, the ends wrap around
     int i = g_ovSel; do i = (i + dir + OV_NITEMS) % OV_NITEMS; while (g_ovItems[i].type == OV_HEAD); g_ovSel = i;
 }
@@ -126,7 +133,7 @@ static void OvOpen() {
         g_ovVal[i] = g_ovOrig[i] == OV_MISSING || g_ovOrig[i].empty() ? it.def : (float)atof(g_ovOrig[i].c_str());
     }
     if (g_ovItems[g_ovSel].type == OV_HEAD) OvMove(1);
-    g_ovOpen = true;
+    g_ovAllAtOpen = !g_userOff; g_ovOpen = true;
     logf("[overlay] opened (build %s)", TY_BUILD_ID_A); SessEvent("F10 overlay opened");
 }
 static void OvRevertAndClose() {
@@ -137,10 +144,10 @@ static void OvRevertAndClose() {
         WritePrivateProfileStringA(it.sec, it.key, g_ovOrig[i] == OV_MISSING ? NULL : g_ovOrig[i].c_str(), ini);
         OvReload(it);
     }
-    g_ovOpen = false; logf("[overlay] discarded");
+    OvSetAll(g_ovAllAtOpen); g_ovOpen = false; logf("[overlay] discarded");
 }
 static void OvKeep() { g_ovOpen = false; logf("[overlay] kept (written to tyrender.ini)"); }
-static void OvAction(int i) { OvKeep(); if (!strcmp(g_ovItems[i].key, "set")) TestSetStart(); else LightLogStart(); }
+static void OvAction(int i) { OvKeep(); g_ovReopen = true; if (!strcmp(g_ovItems[i].key, "set")) TestSetStart(); else LightLogStart(); }
 
 // Text size follows the window height (1 at 720 px, 2 at 1440p, 3 at 4K). Rows that do not fit scroll; only a very small or narrow window shrinks the text.
 static float OvScaleFor(int w, int h) {
@@ -199,7 +206,7 @@ static void OvRender(float s, int rows) {
         COLORREF c = sel ? RGB(255, 255, 255) : RGB(214, 216, 222);
         text(L + 10, 270, y, c, DT_LEFT, it.label);
         if (it.type == OV_ACT) { text(270, R - 16, y, sel ? RGB(255, 220, 90) : RGB(150, 154, 165), DT_RIGHT, sel ? "press Enter" : "start"); continue; }
-        if (it.type == OV_ONOFF) { bool on = g_ovVal[i] > 0.5f; text(270, R - 16, y, on ? RGB(120, 220, 130) : RGB(225, 120, 110), DT_RIGHT, on ? "On" : "Off"); continue; }
+        if (it.type == OV_ONOFF || it.type == OV_ALL) { bool on = it.type == OV_ALL ? !g_userOff : g_ovVal[i] > 0.5f; text(270, R - 16, y, on ? RGB(120, 220, 130) : RGB(225, 120, 110), DT_RIGHT, on ? "On" : "Off"); continue; }
         float f = (g_ovVal[i] - it.lo) / (it.hi - it.lo); f = f < 0 ? 0 : f > 1 ? 1 : f;
         fill(278, y + 10, 408, y + 15, RGB(62, 66, 78)); fill(278, y + 10, 278 + 130 * f, y + 15, sel ? RGB(255, 200, 90) : RGB(150, 160, 185));
         if (it.type == OV_INT || it.step >= 5) snprintf(line, sizeof line, "%d", (int)(g_ovVal[i] + 0.5f)); else snprintf(line, sizeof line, "%.2f", g_ovVal[i]);
@@ -238,12 +245,7 @@ static void OvDumpState(const char* tag) {
     logf("%s", line);
 }
 
-static void OvDraw(HDC dc) {
-    HWND wnd = WindowFromDC(dc); RECT rc;
-    if (!wnd || !GetClientRect(wnd, &rc)) return;
-    if (rc.right <= 0 || rc.bottom <= 0) return;
-    float s = OvScaleFor(rc.right, rc.bottom);
-    OvRender(s, OvVisibleRows(s, rc.bottom)); if (!g_ovPix) return;
+static void OvBlit(const unsigned char* pix, int W, int H, int X, int Y) {   // BGRA, bottom-up, onto the back buffer
     typedef void(WINAPI* wp_t)(GLint, GLint); typedef void(WINAPI* pd_t)(GLsizei, GLsizei, GLenum, GLenum, const void*);
     typedef void(WINAPI* up_t)(GLenum); typedef void(WINAPI* pa_t)(GLbitfield); typedef void(WINAPI* pca_t)(GLbitfield); typedef void(WINAPI* v_t)(void);
     typedef void(WINAPI* gi_t)(GLenum, GLint*); typedef void(WINAPI* fb_t)(GLenum, GLuint); typedef void(WINAPI* en_t)(GLenum);
@@ -299,8 +301,8 @@ static void OvDraw(HDC dc) {
     if (blendFunc) blendFunc(0x0302 /*SRC_ALPHA*/, 0x0303 /*ONE_MINUS_SRC_ALPHA*/);
     if (ps) { ps(0x0CF5 /*UNPACK_ALIGNMENT*/, 4); ps(0x0CF2 /*UNPACK_ROW_LENGTH*/, 0); ps(0x0CF3 /*UNPACK_SKIP_ROWS*/, 0); ps(0x0CF4 /*UNPACK_SKIP_PIXELS*/, 0); }
     if (up) up(0);                                 // program 0 for the fixed-function path; restored from prog below
-    wp(12, rc.bottom - (int)(OV_PAD * s + 0.5f) - g_ovH);
-    pd(g_ovW, g_ovH, 0x80E1 /*GL_BGRA*/, 0x1401 /*GL_UNSIGNED_BYTE*/, g_ovPix);
+    wp(X, Y);
+    pd(W, H, 0x80E1 /*GL_BGRA*/, 0x1401 /*GL_UNSIGNED_BYTE*/, pix);
     // restore: hand-saved bindings first, then the attribute stacks
     if (up) up((GLuint)prog);
     if (bindFb) { bindFb(0x8CA9, (GLuint)drawFb); bindFb(0x8CAA, (GLuint)readFb); }
@@ -309,6 +311,32 @@ static void OvDraw(HDC dc) {
     if (activeTex) activeTex((GLenum)activeT);
     popC(); popA();
     if (dump) { OvDumpState("after draw"); dumped++; }
+}
+
+static void OvDraw(HDC dc) {
+    HWND wnd = WindowFromDC(dc); RECT rc;
+    if (!wnd || !GetClientRect(wnd, &rc) || rc.right <= 0 || rc.bottom <= 0) return;
+    float s = OvScaleFor(rc.right, rc.bottom);
+    OvRender(s, OvVisibleRows(s, rc.bottom)); if (g_ovPix) OvBlit(g_ovPix, g_ovW, g_ovH, 12, rc.bottom - (int)(OV_PAD * s + 0.5f) - g_ovH);
+}
+// One line of text at the top right: which effect the comparison picture being taken shows.
+static void OvLabel(HDC dc, const char* t) {
+    HWND wnd = WindowFromDC(dc); RECT rc;
+    if (!wnd || !GetClientRect(wnd, &rc) || rc.right <= 0 || rc.bottom <= 0) return;
+    static HDC mem; static HBITMAP bmp; static HFONT font; static unsigned char* pix; static int W, H; static std::string last;
+    float s = OvScaleFor(rc.right, rc.bottom); int h = (int)(34 * s + 0.5f);
+    if (!mem) { mem = CreateCompatibleDC(NULL); SetBkMode(mem, TRANSPARENT); }
+    if (last != t || h != H) {
+        if (h != H || !font) { HFONT f = CreateFontA(-(int)(19 * s + 0.5f), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, "Segoe UI"); SelectObject(mem, f); if (font) DeleteObject(font); font = f; }
+        SIZE sz = {}; GetTextExtentPoint32A(mem, t, (int)strlen(t), &sz); int w = std::min((int)(sz.cx + 28 * s), (int)rc.right);
+        BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = h; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
+        unsigned char* np = NULL; HBITMAP nb = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, (void**)&np, NULL, 0); if (!nb) return;
+        SelectObject(mem, nb); if (bmp) DeleteObject(bmp); bmp = nb; pix = np; W = w; H = h; last = t;
+        RECT r = {0, 0, W, H}; SetBkColor(mem, RGB(16, 17, 22)); ExtTextOutA(mem, 0, 0, ETO_OPAQUE, &r, "", 0, NULL); SetBkMode(mem, TRANSPARENT);
+        SetTextColor(mem, RGB(255, 200, 90)); DrawTextA(mem, t, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); GdiFlush();
+        for (int p = 0; p < W * H; p++) { unsigned char* q = pix + p * 4; q[3] = q[0] == 22 && q[1] == 17 && q[2] == 16 ? 222 : 255; }
+    }
+    int pad = (int)(OV_PAD * s + 0.5f); OvBlit(pix, W, H, std::max(0, (int)rc.right - pad - W), rc.bottom - pad - H);
 }
 
 // Windows treats F10 (and a lone Alt) as "open the window menu": DefWindowProc then sits in its own menu loop and the game draws nothing until the key is
@@ -358,7 +386,9 @@ static void OvHookWindow(HWND w) {
 
 // Keys are read while the game window is in front, once per frame before the swap. A held arrow key repeats.
 static void OverlayFrame(HDC dc) {
+    char label[128]; if (TestSetLabel(label, sizeof label)) OvLabel(dc, label);   // drawn after the picture was read: the files stay clean
     if (TestSetBusy()) return;                     // the pictures must not show the panel
+    if (g_ovReopen && !g_llFile && !g_ovOpen) { g_ovReopen = false; OvOpen(); }
     if (!g_ovVk) { if (g_ovOpen) OvRevertAndClose(); OvUpdateBlock(); return; }
     HWND wnd = WindowFromDC(dc); OvHookWindow(wnd);
     bool front = wnd && GetForegroundWindow() == wnd; ULONGLONG now = GetTickCount64();
@@ -378,8 +408,9 @@ static void OverlayFrame(HDC dc) {
             if (up) OvMove(-1);
             if (dn) OvMove(1);
             const OvItem& it = g_ovItems[g_ovSel];
-            if (!act && lf) OvSetVal(g_ovSel, g_ovVal[g_ovSel] - it.step);
-            if (!act && rt) OvSetVal(g_ovSel, g_ovVal[g_ovSel] + it.step);
+            if (it.type == OV_ALL) { if (lf || rt) OvSetAll(rt); }
+            else if (!act && lf) OvSetVal(g_ovSel, g_ovVal[g_ovSel] - it.step);
+            if (it.type != OV_ALL && !act && rt) OvSetVal(g_ovSel, g_ovVal[g_ovSel] + it.step);
         }
     }
     OvUpdateBlock();

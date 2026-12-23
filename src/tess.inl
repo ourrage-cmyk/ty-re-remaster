@@ -345,7 +345,7 @@ void main() {
     float aW = length(cross(P1 - P0, P2 - P0));
     float aT = abs((u1.x - u0.x) * (u2.y - u0.y) - (u2.x - u0.x) * (u1.y - u0.y));
     vec2 ts = vec2(textureSize(diffuseTexture, 0));
-    float rf = (1.0 - smoothstep(tyTR.x, tyTR.y, dist)) * (1.0 - tyTex);
+    float rf = (1.0 - smoothstep(tyTR.x, tyTR.y, dist)) * clamp(1.0 - tyTex, 0.0, 1.0);
     if (tyTR.z + tyTR.w > 0.0 && rf > 0.0 && aT > 1e-12 && aW > 1e-3) {
       float tpu = sqrt(aT * ts.x * ts.y / aW);                         // texels per world unit
       float fp = max(tyTP.z, sqrt(aW) / L);                           // world size of one sub-triangle (never finer than TargetEdge: stable near, filtered far)

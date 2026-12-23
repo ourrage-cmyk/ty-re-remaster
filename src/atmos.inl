@@ -42,6 +42,7 @@ bool SunKnown(vec3 X) {   // false outside both shadow maps, where SunVis has no
   vec3 a = (u_shVP1 * vec4(X, 1.0)).xyz, b = (u_shVP2 * vec4(X, 1.0)).xyz;
   return (all(greaterThan(a, vec3(0.002))) && all(lessThan(a, vec3(0.998)))) || (all(greaterThan(b, vec3(0.002))) && all(lessThan(b, vec3(0.998))));
 }
+float WMark(vec2 q) { float m = texture(u_wmask, q).r, d = texture(u_depth, q).r; return m < 0.99999 && abs(m - d) < 0.02 * (1.0 - d) + 2e-6 ? 1.0 : 0.0; }   // mark layer, layers.inl
 void main() {
   vec3 col = texture(u_color, uv).rgb;
   float d = texture(u_depth, uv).r;
@@ -103,12 +104,12 @@ void main() {
       vec3 H = u_haze / max(dot(u_haze, LW), 1e-3);
       v.rgb = mix(v.rgb, H * dot(v.rgb, LW), u_hueLock);
     }
-    float wgt = texture(u_wmask, uv).a < 0.25 ? 1.0 : 0.0;   // GI source mask (alpha 0 = water/glass/glow drawn here): hard 0/1 cut
+    float wgt = WMark(uv);   // GI source mask (water, glass, glow drawn here): hard 0/1 cut
     if (u_wsoft > 0.5 && u_waterFog > 0.0 && !skyp) {   // [fog] WaterMaskSoft: 3x3 average of the mask, smoothstep weight, so the cut edge does not flicker
       vec2 mpx = 1.0 / vec2(textureSize(u_wmask, 0));
       float ms = 0.0;
-      for (int jy = -1; jy <= 1; jy++) for (int ix = -1; ix <= 1; ix++) ms += texture(u_wmask, uv + vec2(float(ix), float(jy)) * mpx).a;
-      wgt = 1.0 - smoothstep(0.2, 0.8, ms / 9.0);
+      for (int jy = -1; jy <= 1; jy++) for (int ix = -1; ix <= 1; ix++) ms += WMark(uv + vec2(float(ix), float(jy)) * mpx);
+      wgt = smoothstep(0.2, 0.8, ms / 9.0);
     }
     if (u_waterFog > 0.0 && !skyp && wgt > 0.0) {
       float T2 = mix(v.a, pow(v.a, 1.0 + u_waterFog), wgt);
@@ -261,7 +262,7 @@ typedef GLenum(WINAPI* glGetError_t)();
 static struct { bool tried, ok, failed; GLuint prog, tex; int fw, fh; glDispatchCompute_t Dispatch; glBindImageTexture_t BindImage; glMemoryBarrier_t Barrier; glTexImage3D_t TexImage3D; glDeleteTextures_t DelTex; glGetError_t GetErr; } vol;
 static int g_atFroxel = 1, g_atFroxelPx = 12;
 static float g_atSkyH = 0.45f, g_atHazeHue = 0.15f, g_atFogSat = 0.5f, g_atIntensity = 2.5f, g_atDesat = 0.7f, g_atLift = 0.35f, g_atSkyHaze = 0.8f, g_atWaterFog = 0.0f;   // g_atWaterFog: see LoadAtmosConfig
-static float g_atDownMax = 3.0f;   // [atmos] DownDensity: the haze gets denser below the camera; this caps how much (it was exp(3) = 20x, a wall of fog when looking down from a bridge)
+static float g_atDownMax = 1.0f;   // [atmos] DownDensity: the haze gets denser below the camera; this caps how much (it was exp(3) = 20x, a wall of fog when looking down from a bridge)
 static float g_fogWaterSoft = 0.0f;   // [fog] WaterMaskSoft (default 0 = hard GI-mask cut, 1 = 3x3 averaged smoothstep edge)
 static float g_atSkyFog = 0.45f;   // [atmos] SkyFogDist (fraction of MaxDist, default 0.45; 0.12 = the old fixed sky slab, restore with the key)
 static float g_atHueLock = 1.0f;   // [atmos] HueLock (#3): 1 = froxel in-scatter keeps its brightness but takes the haze hue, so the sun-facing glow no longer tints the fog as the camera turns
@@ -309,7 +310,7 @@ static void LoadAtmosConfig() {
     F("Density", "0.000015", g_atDensity) F("HeightFalloff", "0.0015", g_atFalloff) F("MaxDist", "40000", g_atMaxDist)
     F("SunIntensity", "1.4", g_atSunInt) F("Anisotropy", "0.6", g_atG) F("AmbientScale", "1.0", g_atAmb)
     F("ContactShadows", "0.35", g_atContact) F("ContactLength", "25", g_atContactLen) F("ContactThickness", "6", g_atContactThick) F("FogAmount", "0.8", g_atFogMul)
-    F("ShaftContrast", "0.5", g_atShaftContrast) F("Intensity", "2.5", g_atIntensity) F("Desaturation", "0.7", g_atDesat) F("HazeLift", "0.35", g_atLift) F("SkyHaze", "0.8", g_atSkyHaze) F("SkyHazeHeight", "0.45", g_atSkyH) F("FogSaturation", "0.5", g_atFogSat) F("DownDensity", "3.0", g_atDownMax) F("WaterFog", "0.0", g_atWaterFog) F("HueLock", "1.0", g_atHueLock) F("SkyFogDist", "0.45", g_atSkyFog) F("HazeHue", "0.15", g_atHazeHue) F("HazeSky", "0.0", g_atHazeSky) F("DepthBlur", "0", g_atBlurPx) F("BlurStart", "4000", g_atBlurStart) F("BlurRange", "12000", g_atBlurRange)
+    F("ShaftContrast", "0.5", g_atShaftContrast) F("Intensity", "2.5", g_atIntensity) F("Desaturation", "0.7", g_atDesat) F("HazeLift", "0.35", g_atLift) F("SkyHaze", "0.8", g_atSkyHaze) F("SkyHazeHeight", "0.45", g_atSkyH) F("FogSaturation", "0.5", g_atFogSat) F("DownDensity", "1.0", g_atDownMax) F("WaterFog", "0.0", g_atWaterFog) F("HueLock", "1.0", g_atHueLock) F("SkyFogDist", "0.45", g_atSkyFog) F("HazeHue", "0.15", g_atHazeHue) F("HazeSky", "0.0", g_atHazeSky) F("DepthBlur", "0", g_atBlurPx) F("BlurStart", "4000", g_atBlurStart) F("BlurRange", "12000", g_atBlurRange)
     g_atContactStable = GetPrivateProfileIntA("atmos", "ContactStable", 1, ini);
     g_fogSeeThruDepth = GetPrivateProfileIntA("fog", "SeeThruDepth", 0, ini); g_fogLateEmit = GetPrivateProfileIntA("fog", "LateEmitters", 0, ini);
     { char wb[32]; GetPrivateProfileStringA("fog", "WaterBoost", "1.0", wb, sizeof wb, ini); g_fogWaterBoost = (float)atof(wb); }   // 1 = off (water keeps LateBoost)
@@ -353,7 +354,7 @@ static void FogDiagLate(const char* via) {
     logf("[fogdiag2] tex=%u name=%s emissive=%d seeThru=%d water=%d via=%s afterFog=%d fbo=%u fogLoc=%d", tex, it != g_texNameById.end() ? it->second.c_str() : "?", row.emissive ? 1 : 0, row.seeThru ? 1 : 0, water ? 1 : 0, via, g_atRanFrame == g_frame ? 1 : 0, (unsigned)g_curFBO, g_progFogLoc1[g_curProg] ? 1 : 0);
 }
 static bool LateFogBegin(const char* via) {
-    FogDiagLate(via);
+    FogDiagLate(via); if (g_abOff) return false;
     if (LateVolDraw()) return false;   // fogged per pixel through the froxel volume (latefog.inl): the multipliers below are only the fallback
     if ((g_lateFog <= 1.0f && g_fogWaterBoost <= 1.0f && g_fogFoliageBoost <= 1.0f && g_fogEmitBoost <= 1.0f) || g_atRanFrame != g_frame || g_curFBO != 0 || !g_curProg || g_curProg >= 8192 || !g_progFogLoc1[g_curProg] || !g_texFlagArr) return false;
     GLuint tex = g_bound2D[g_progDiffUnit[g_curProg] & 31];
@@ -503,8 +504,8 @@ static void RunAtmos(GLuint depthTex, int w, int h) {
         o_glActiveTexture(0x84C0);
         o_glUseProgram(p);
         I("u_vol", 5); F("u_volA", volA); F("u_volN", 64.0f); F("u_desat", g_atDesat); F("u_lift", g_atLift); F("u_skyHaze", g_atSkyHaze); F("u_skyH", g_atSkyH); F("u_fogSat", g_atFogSat); F("u_hueLock", g_atHueLock); F("u_skyFog", g_atSkyFog);
-        { bool wm = !(g_dbgWater & 4) && g_atWaterFog > 0.0f && g_giMask && g_giMaskRan == g_frame && g_giMaskFrame == g_frame && g_giMaskFrameDraws > 0 && g2.texMask;   // best guess, untested: fog water harder via the GI source mask
-          I("u_wmask", 7); F("u_waterFog", wm ? g_atWaterFog : 0.0f); F("u_wsoft", g_fogWaterSoft); if (wm) { o_glActiveTexture(0x84C7); o_glBindTexture(0x0DE1, g2.texMask); o_glActiveTexture(0x84C0); } }
+        { bool wm = !(g_dbgWater & 4) && g_atWaterFog > 0.0f && g_giMask && g_giMaskRan == g_frame && g_giMaskFrame == g_frame && g_giMaskFrameDraws > 0 && g_markLayer.frame == g_frame;   // best guess, untested: fog water harder via the GI source mask
+          I("u_wmask", 7); F("u_waterFog", wm ? g_atWaterFog : 0.0f); F("u_wsoft", g_fogWaterSoft); if (wm) { o_glActiveTexture(0x84C7); o_glBindTexture(0x0DE1, g_markLayer.dep); o_glActiveTexture(0x84C0); } }
         u3(o_glGetUniformLocation(p, "u_haze"), amb[0] * g_atAmb, amb[1] * g_atAmb, amb[2] * g_atAmb);
         I("u_mode", 3);
     } else
