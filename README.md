@@ -19,12 +19,12 @@ Ty's world is bold, flat and sunny, but its lighting is stuck in the early 2000s
 The mod fixes those four things and keeps the paint job:
 
 - **Shadows.** Softer edges, a larger shadow map, and a cooler shade colour, so shade reads as shade.
-- **Surface relief.** Cracks, grain, wood and rope get bumps and roughness from their own colour. Feet stay on the ground, and characters are not changed.
+- **Surface relief.** Cracks, grain, wood and rope get bumps and roughness from their own colour. Wood gets stronger bumps and ground gentler, coarser ones, chosen by texture name. Feet stay on the ground, and characters are not changed.
 - **Contact shadows.** Ambient occlusion (AO) darkens crevices and corners. It fades with distance and stays steady from frame to frame.
 - **Haze.** Volumetric fog with light shafts. Distant rocks lose a little colour, and the haze follows the real sky.
-- **Bounce light** (High and Ultra). Surfaces pick up a little colour from their neighbours.
+- **Bounce light** (High and Ultra). Surfaces pick up a little colour from their neighbours. Grass gets only a little of it.
 - **Smoother image.** TAA or FXAA for edges, with gentle sharpening and grading.
-- **A launcher with sliders.** Every effect has a slider, a short description and a rough cost, and your settings are saved.
+- **A themed launcher.** A home screen with graphics quality and a large Play button, and a Settings view with a side menu. Every effect has a slider, a description and a rough cost, your settings are saved, and mouse, keyboard and gamepad all work.
 
 Nothing in the game files is changed. The original `TY.exe` is never modified, so to remove the mod, delete its files.
 
@@ -35,6 +35,12 @@ Ty's world, before and after. Each pair is an F11 capture on the **Ultra** prese
 The F11 off frame skips AO, bounce light, atmosphere, anti-aliasing, shadow strength and light extras, so it is close to the plain game. It is not proven to be fully vanilla (the shadow filter and the tessellated draw path still run), so read "off" as F11 off, not as the stock game. Each caption names the effect and where to look, and describes only what is visible in the frames.
 
 All images are in [`docs/ab/`](docs/ab/).
+
+### Community grid
+
+One picture with the original game on the left and the shaders on the right, in the same spot: the start of the forest path, the wooden fence, and the tree shadows.
+
+![Original game against shaders on, three spots](docs/ab/community_grid_original_vs_shaders.jpg)
 
 ### Fog disabled
 
@@ -175,7 +181,7 @@ Measured against Medium, on one GPU:
 | Shadow maps | 8192, 32 taps | about +5.1 ms |
 | Environment relief | `[tess] Scope=env` | about +6.2 ms |
 
-These are approximate, because effects interact. They come from the v0.3 measurements in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md). Later changes have not been timed one by one.
+These are approximate, because effects interact. They come from the earlier measurements in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md). Later changes have not been timed one by one.
 
 ## Install
 
@@ -211,18 +217,18 @@ By hand: delete `tyrender.dll`, `TYLauncher.exe`, `TY_tyrender.exe`, `tyrender.i
 Ty's still got a few rough edges. Here they are, straight from playtests. Where a fix is on `main`, it is marked untested.
 
 - **Water:** the light on Ty ramps up and down slowly in water instead of flickering (#5). Lily pads and rocks look brighter than the water under them, and fog is heavier looking down than across (#4). A water outline shows when viewed from above (#104).
-- **Fog:** sky and red rock now fade smoothly, and fog on trees is slight. Fire is not fogged (#4).
+- **Fog:** sky and red rock now fade smoothly, and fog on trees is slight. Fire and glow take the fog of what is behind them (#4, #115). That was checked in level 1 on the owner's PC only.
 - **Shadows:** a sharp shadow line crosses the bridge near the fire (#103).
 - **Portal light** (#9): off by default (`[emit] Enable`). Its shadows (`[emit] Shadows`) only come from things that are in the picture.
 - **Character shadows:** a thin bright line can run through the shadow edge on characters (face, bag), and the shadow looks slightly grid-like.
 - **Dark halo:** a dark halo can appear behind a character, on the side away from the camera.
 - **White rim:** fern shadows on the ground have a white rim.
-- **Ultra is slow:** about 31 ms per frame on the test card.
+- **Ultra is slow:** with the game's own MSAA and SSAO on, about 31 ms per frame on the owner's test PC (2560x1440). With them off, about 17 ms.
 - **Thin objects:** rope and grass get little benefit from relief, because their source textures are flat.
 - **Trails:** TAA can leave a faint trail on fast animation.
 - **Low-resolution textures:** relief comes from the texture's own colour, so it is weaker on low-resolution textures.
 - **Shimmer:** shimmer during fast camera moves has not been measured formally.
-- **F10 settings panel:** if F10 does nothing, an older `tyrender.ini` still has `[overlay] Key=0`. Set `Key=F10`. The panel was rewritten after v0.3.6 beta 3 and is not yet tested in a level (#12, #79).
+- **F10 settings panel:** if F10 does nothing, an older `tyrender.ini` still has `[overlay] Key=0`. Set `Key=F10`. The panel was checked in level 1 on the owner's PC only (#12, #79).
 - **Game version:** built against the 2020-04-04 `TY.exe`. Other game versions are untested.
 - **Reference:** the full settings, shader, pass-order and troubleshooting reference is in [docs/reference/](docs/reference/README.md).
 
