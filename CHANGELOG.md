@@ -5,6 +5,8 @@ Builds are identified by the git commit in the launcher title bar. "Untested" me
 ## Unreleased
 
 Seen under Wine only, not yet on Windows.
+- **Controller in the launcher**: Start now plays, any of the four controller slots works, LB/RB land on the page's first control, the header shows the buttons while a controller is in use, and pressing Play twice no longer starts a second game. Tried with a simulated controller, not a real one.
+- "Start from Steam" now says how to get the launcher window from Steam (leave out `--play`), for changing settings in Big Picture.
 - **Launcher had no artwork on a normal install** (flat blue and brown, no Ty, no logo): it only looked for the pictures in `PC_External`, which is a texture pack and not part of the Steam game. It now reads them from the game's `Data_PC.rkv`, and still prefers a `PC_External` file where there is one. If neither has a picture, a drawn sunset takes the place of the flat colours.
 
 ## v1.0.0
