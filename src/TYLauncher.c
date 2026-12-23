@@ -19,7 +19,7 @@ static int g_wait;
 
 // ------------------------------------------------------------ starting the game
 #include "build_id.h"   // TY_BUILD_ID, written by build.ps1
-#define TY_VERSION L"v1.0.1"
+#define TY_VERSION L"v1.0.2"
 #define TY_WINDOW_TITLE L"TY HD Renderer " TY_VERSION L"  build " TY_BUILD_ID
 static void Fail(const wchar_t* what) { wchar_t m[600]; swprintf(m, 600, L"%ls (error %lu)", what, GetLastError()); MessageBoxW(NULL, m, L"TYLauncher", MB_ICONERROR); }
 // ------------------------------------------------------------ embedded payload (tyrender.dll + default ini)

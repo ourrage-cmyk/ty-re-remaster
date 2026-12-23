@@ -2,9 +2,9 @@
 
 Builds are identified by the git commit in the launcher title bar. "Untested" means not yet played by the owner.
 
-## Unreleased
+## v1.0.2
 
-Seen under Wine only, not yet on Windows.
+Launcher only; the graphics are the same as in v1.0.1.
 - **Close button in the launcher**: the top right corner of the window has its own, on every screen. A full-screen window (Proton, game mode) has no title bar to close it with. Mouse and controller both reach it.
 - **Controller in the launcher**: Start now plays, any of the four controller slots works, LB/RB land on the page's first control, the header shows the buttons while a controller is in use, and pressing Play twice no longer starts a second game. Tried with a simulated controller, not a real one.
 - "Start from Steam" now says how to get the launcher window from Steam (leave out `--play`), for changing settings in Big Picture.
