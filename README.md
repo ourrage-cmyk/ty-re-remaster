@@ -213,7 +213,7 @@ Ty's still got a few rough edges. Here they are, straight from playtests. Where 
 - **Water:** the light on Ty ramps up and down slowly in water instead of flickering (#5). Lily pads and rocks look brighter than the water under them, and fog is heavier looking down than across (#4). A water outline shows when viewed from above (#104).
 - **Fog:** sky and red rock now fade smoothly, and fog on trees is slight. Fire is not fogged (#4).
 - **Shadows:** a sharp shadow line crosses the bridge near the fire (#103).
-- **Portal light:** the rainbow portal does not light the ground (#9). `[emit] Enable` is off by default because it draws a white band when on.
+- **Portal light** (#9): off by default (`[emit] Enable`). Its shadows (`[emit] Shadows`) only come from things that are in the picture.
 - **Character shadows:** a thin bright line can run through the shadow edge on characters (face, bag), and the shadow looks slightly grid-like.
 - **Dark halo:** a dark halo can appear behind a character, on the side away from the camera.
 - **White rim:** fern shadows on the ground have a white rim.

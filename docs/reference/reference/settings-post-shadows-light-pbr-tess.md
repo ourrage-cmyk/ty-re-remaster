@@ -69,6 +69,7 @@ Every key in the code appears in exactly one table on the four settings pages (2
 | `SkipCharacters` (int 0/1) | `1` (light.inl:19) | not in file | - | Mixed (inferred) | Characters skip the natural-light term (inferred from name). |
 | `Hemisphere` (int 0/1) | `1` (light.inl:19) | not in file | - | Mixed (inferred) | Hemisphere ambient term on or off (inferred from name; tyLt[2], tyrender.cpp:167). |
 | `Foliage` (int 0/1) | `1` (light.inl:19) | not in file | - | Mixed (inferred) | Foliage translucency term on or off (tyLt[4].x, light.inl:115). |
+| `WaterShade` (int 0/1) | `0` (light.inl) | not in file | - | Live | 0 = water keeps the engine's own shadow colour, 1 = tinted like the ground (#82). |
 | `ShadowTintAmount` (float) | `1.0` (light.inl:21) | not in file | - | Live | Strength of the shadow tint (tyLt[1].w; light.inl:21). |
 | `TintFromFog` (float) | `0.15` (light.inl:21) | not in file | - | Live (inferred) | How much fog colour mixes into the shadow tint (inferred from name). |
 | `ShadowSaturation` (float) | `0.0` (light.inl:21) | not in file | - | Live | Resaturation of shadowed pixels (tyLt[3].w per tyrender.cpp:167 comment). |

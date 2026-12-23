@@ -2,18 +2,33 @@
 
 Builds are identified by the git commit in the launcher title bar. "Untested" means not yet played by the owner.
 
-## Unreleased (after v0.3.6 beta 3)
+## v0.3.7
 
-Checked in a small stand-in program that runs the real renderer in the cloud, not yet in the game. Every item needs the owner's playtest.
+Checked in the game on the owner's PC (level 1: start, portal, lilies, grass) and passed by the owner. Items marked otherwise were only seen in a small stand-in program that runs the real renderer. Other levels were not checked.
 
-Launcher redesign (seen under Wine, not yet on Windows)
+From the owner's playtest of 2026-12-23
+- **Glow that switched on and off with the view**: the brightest 16 draws were picked by their place in the draw order, which changes with the view. Glowing things are now grouped into lamps with a place in the world, which stay when they leave the picture and change smoothly.
+- **Portal light barely reached the ground**: it was only a blur around the bright shape. Lamps now light the surfaces around them, by distance and direction. `[emit] Radius` has no use any more.
+- **Portal and other glowing things cast shadows**: the four strongest lamps (`[emit] Shadows=4`, 0 = off, also in F10) within `ShadowRange=2000` of the camera. Shadows fade in with distance, and when another lamp takes over. Only things in the picture can block the light. About 0.9 ms at the portal.
+- **Grass looked lit up in the shade**: grass blades get a tenth of the bounce light (`[gi] GrassLight=0.1`) and give none. Grass shadows now follow the shadow darkness; they stayed light when the ground got darker. Very dark surfaces also reflect less.
+- **Lily flowers almost black in the shade** with dark shadows: petals and leaves are now never darker than the original game's shadow (`[light] PlantShade=1`).
+- **Bump per surface**: stronger on wood, gentler and coarser on ground, chosen by texture name; names that say nothing are sorted by hand so far for the start area (the log lists the rest) (`[pbr] SurfaceBump=1`, `WoodBump=1.25`, `GroundBump=0.4`). No extra texture reads.
+- **F10**: "All effects" compares with the original game at one key press (not saved), fog strength goes to 12, the comparison pictures say on the screen which effect is being photographed (not in the files), and the panel comes back when they are done.
+- **Possible crash in the bounce light** when the game had not yet used a certain driver function (seen in the stand-in only).
+- **Text in the world stays readable** ("PRESS R TO ENTER", "TWO UP"): it is kept out of fog, shading, bounce light and portal light, casts no shadow from its flat cards, and is laid over the picture afterwards (`[text] Clear=1`).
+- **Lily petals and leaves no longer turn black from contact shading**: they are thin and let light through, so at least 85 percent of the light stays (`[ao] PlantLight=0.85`).
+- **Water, glow, characters and grass were not marked for the bounce light in the game**: the mark was kept in the window's alpha, which does not survive there. They now have a small depth buffer of their own.
+- **"Original game" pictures** still had this mod's shine and fog settings. They are now off as well.
+
+Launcher redesign
 - Themed after the game's menus, with the art and menu font read from your installed game (nothing from the game is shipped): a home screen with graphics quality and a large Play button, and a Settings view with a side menu (Effects, Light & shadow, Fog & air, Picture, Tools). Every setting has its description and cost next to it. The window is sharp on scaled displays. Enter plays, Esc goes back; mouse, keyboard and gamepad work.
 - The home screen shows the title screen's own 3D logo, drawn from your installed game. The chosen quality and Play are plain plates, so nothing is cut off at the bottom of the window.
 - "Distance haze" goes up to 12, like "Fog strength" in the F10 panel. A value set in the game is shown and kept unless you move that slider, reset the sliders or pick a quality.
 
 Fixed
 - **Fire, water, glow and leaf cards ignore the fog** (#4, #115, #82): the game draws them after the fog pass. They now take the same fog as what is behind them (`[fog] LateVolume=1`). The older boost keys could not work, because the game's own fog is zero before its start distance; they are now neutral and only used with `LateVolume=0`.
-- **Fog too heavy looking down**: density below the camera is capped (`[atmos] DownDensity=3.0`; it could reach 20 times).
+- **Fog too heavy looking down**: density below the camera is capped (`[atmos] DownDensity=1.0`: no denser than at camera height; it could reach 20 times). In the game, sand seen from above went from 217/134/83 to 210/111/51 at 1.0 instead of 3.0; without the mod it is 207/89/17.
+- **Shaded water turned blue** (#82): the cool shadow tint also acted on water, so it no longer fitted the lilies next to it. Water now keeps the game's own shadow colour (`[light] WaterShade=0`), and the ground seen through it loses the tint too.
 - **Hard water edge from above** (#104, part of #5): `[atmos] WaterFog` thickened the fog a second time over water and over characters, with a hard edge. Default is now 0.
 - **Crash in the main menu, missing grass, very likely Ty drawn as shards**: the game listed the variables this mod adds to its shaders, did not know them and used them anyway, reading and writing outside its own data. They are now hidden from the game. On the PC: 4 crashes in 78 starts without the fix, none in 43 with it.
 - **Exploded characters, second cause**: when the game deletes a shader and the driver hands out its number again, the renderer applied the old shader's state to the new one, so a character could be drawn with a world shader. Reproduced and fixed in the stand-in. Logged as `[ids]`.
