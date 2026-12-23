@@ -22,6 +22,7 @@ static const TestShot kTestShots[] = {
 static const int kTestShotN = (int)(sizeof kTestShots / sizeof kTestShots[0]), kTestSettle = 45;   // frames: TAA, AO and GI history
 static int g_testIdx = -1, g_testWait; static float g_testLive = 1.0f; static char g_testDir[MAX_PATH];
 static FILE* g_llFile; static ULONGLONG g_llStart;
+static float g_llRect[4][4]; static int g_llRects;   // [debug] LightRect1..4=x0,y0,x1,y1 in percent of the picture (0,0 = top left): extra areas for the light log, e.g. Ty's chest and the water next to him (#5)
 static bool TestSetBusy() { return g_testIdx >= 0; }
 static void TestDir() {
     SYSTEMTIME st; GetLocalTime(&st); char d[MAX_PATH]; snprintf(d, sizeof d, "%sScreenshots", g_dir); CreateDirectoryA(d, nullptr);
@@ -37,19 +38,30 @@ static void TestSetStart() { if (TestSetBusy() || g_shotPhase) return; TestDir()
 static void LightLogStart() {
     if (g_llFile || TestSetBusy()) return; TestDir(); char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\light.csv", g_testDir);
     g_llFile = fopen(p, "w"); g_llStart = GetTickCount64(); if (!g_llFile) return;
-    fprintf(g_llFile, "ms,frame,scr_r,scr_g,scr_b,mid_r,mid_g,mid_b,fog_r,fog_g,fog_b,sky_r,sky_g,sky_b,sun_x,sun_y,sun_z,fogc_x,fogc_y,fogc_z,cam_x,cam_y,cam_z\n");
+    g_llRects = 0; char ini[MAX_PATH], v[64], k[16]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
+    for (int i = 0; i < 4; i++) { float* q = g_llRect[g_llRects]; snprintf(k, sizeof k, "LightRect%d", i + 1); GetPrivateProfileStringA("debug", k, "", v, sizeof v, ini);
+        if (sscanf(v, "%f,%f,%f,%f", q, q + 1, q + 2, q + 3) == 4) g_llRects++; }
+    fprintf(g_llFile, "ms,frame,scr_r,scr_g,scr_b,mid_r,mid_g,mid_b,fog_r,fog_g,fog_b,sky_r,sky_g,sky_b,sun_x,sun_y,sun_z,fogc_x,fogc_y,fogc_z,cam_x,cam_y,cam_z");
+    for (int i = 0; i < g_llRects; i++) fprintf(g_llFile, ",r%d_r,r%d_g,r%d_b", i + 1, i + 1, i + 1);
+    fprintf(g_llFile, "\n");
     logf("[test] light log: %s", LogPath(g_testDir).c_str()); SessEvent("light log started");
 }
 // Once per frame, after the frame is drawn and before the panel and the swap.
 static void TestSetFrame(HDC dc) {
-    if (g_llFile && g_frame % 6 == 0) {
+    if (g_frame % 30 == 0 && !g_llFile) { char q[MAX_PATH]; snprintf(q, sizeof q, "%styrender\\lightlog.req", g_dir); if (DeleteFileA(q)) LightLogStart(); }   // scripted start, same as the F10 button
+    if (g_llFile && g_frame % 3 == 0) {
         int w = 0, h = 0; std::string px;
         if (ShotReadFrame(dc, w, h, px)) {
             double a[3] = {0, 0, 0}, m[3] = {0, 0, 0}; int na = 0, nm = 0;
             for (int y = 0; y < h; y += 8) for (int x = 0; x < w; x += 8) { const unsigned char* q = (const unsigned char*)&px[((size_t)y * w + x) * 3]; bool mid = abs(x - w / 2) < w / 12 && abs(y - h / 2) < h / 8;
                 for (int c = 0; c < 3; c++) { a[c] += q[2 - c]; if (mid) m[c] += q[2 - c]; } na++; nm += mid; }
-            fprintf(g_llFile, "%u,%u,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.4f,%.4f,%.1f,%.1f,%.1f,%.1f\n", (unsigned)(GetTickCount64() - g_llStart), g_frame, a[0] / na, a[1] / na, a[2] / na, m[0] / nm, m[1] / nm, m[2] / nm,
+            fprintf(g_llFile, "%u,%u,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.4f,%.4f,%.1f,%.1f,%.1f,%.1f", (unsigned)(GetTickCount64() - g_llStart), g_frame, a[0] / na, a[1] / na, a[2] / na, m[0] / nm, m[1] / nm, m[2] / nm,
                 g_fogColour[0], g_fogColour[1], g_fogColour[2], g_ltSky[0], g_ltSky[1], g_ltSky[2], g_pbrSun[0], g_pbrSun[1], g_pbrSun[2], g_fogC[0], g_fogC[1], g_fogC[2], g_pbrCam[0], g_pbrCam[1], g_pbrCam[2]);
+            for (int i = 0; i < g_llRects; i++) {
+                double s[3] = {0, 0, 0}; int n = 0, x0 = (int)(g_llRect[i][0] * w / 100), x1 = (int)(g_llRect[i][2] * w / 100), y0 = (int)(g_llRect[i][1] * h / 100), y1 = (int)(g_llRect[i][3] * h / 100);
+                for (int y = std::max(y0, 0); y < std::min(y1, h); y += 2) for (int x = std::max(x0, 0); x < std::min(x1, w); x += 2) { const unsigned char* q = (const unsigned char*)&px[((size_t)(h - 1 - y) * w + x) * 3]; for (int c = 0; c < 3; c++) s[c] += q[2 - c]; n++; }
+                fprintf(g_llFile, ",%.2f,%.2f,%.2f", s[0] / std::max(n, 1), s[1] / std::max(n, 1), s[2] / std::max(n, 1)); }
+            fprintf(g_llFile, "\n");
         }
         if (GetTickCount64() - g_llStart > 15000) { fclose(g_llFile); g_llFile = nullptr; TestTitle(dc, "light log saved"); logf("[test] light log done"); }
         else TestTitle(dc, "recording light changes, walk into and out of the water");

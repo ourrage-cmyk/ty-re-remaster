@@ -65,7 +65,8 @@ static bool LateFogRewriteFS(std::string& s) {
     s.replace(m, 9, "void tyMain0");
     std::string fn = std::string("\n#define TY_TEX3D ") + (ver >= 130 ? "texture" : "texture3D") + kLateFogFn;
     s.insert(m, fn);
-    s += std::string("\nvoid main() { tyMain0(); if (tyFog[0].x > 0.5) ") + out + " = TyLateFog(" + out + "); }\n";
+    s += std::string("\nvoid main() { tyMain0(); if (tyFog[0].x > 0.5) ") + out + " = TyLateFog(" + out + ");"
+      + (s.find("uniform float tyBedFix;") != std::string::npos ? std::string(" if (tyBedFix > 0.5) ") + out + " = vec4(tyGain - 1.0, 1.0);" : "") + " }\n";   // pond bed pass, light.inl
     return true;
 }
 static void LateFogOnLink(GLuint p) {

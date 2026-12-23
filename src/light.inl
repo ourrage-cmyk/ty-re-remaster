@@ -50,8 +50,11 @@ static bool LightRewriteFS(std::string& s) {
     std::string h = "const vec3 TY_LUM = vec3(0.2126, 0.7152, 0.0722);\n";
     if (doTint) {
         h += "uniform float tyShadeOff;   // 1 = water draw ([light] WaterShade=0): plain engine shadow, no cool tint, extra depth or sky fill\n"
+             "uniform float tyBedFix; vec3 tyGain = vec3(1.0);   // tyBedFix 1 = pond bed pass (WaterBedBegin): the wrapper in latefog.inl writes tyGain - 1\n"
              "vec3 TyShade(vec3 c, float sa, float lr) {\n"
-             "  sa = clamp(sa, 0.0, 1.0) * (1.0 - tyShadeOff);\n"
+             "  sa = clamp(sa, 0.0, 1.0);\n"
+             "  tyGain = clamp(vec3(lr) / max(vec3(lr - sa * tyLt[5].w) * mix(vec3(1.0), tyLt[1].rgb, sa * tyLt[1].w), vec3(0.02)), 1.0, 2.0);   // undoes the two factors below\n"
+             "  sa *= 1.0 - tyShadeOff;\n"
              "  c *= vec3(max(lr - sa * tyLt[5].w, 0.0)) * mix(vec3(1.0), tyLt[1].rgb, sa * tyLt[1].w);          // cool, sky-lit shade\n"
              "  float l = dot(c, TY_LUM);\n"
              "  c = max(mix(vec3(l), c, 1.0 + tyLt[3].w * sa), 0.0);                  // shade keeps (gains) saturation\n  return c + tyLt[5].rgb * sa;                                          // cool sky fill light (red surfaces get a violet-blue shade)\n"
@@ -85,7 +88,7 @@ static bool LightRewriteFS(std::string& s) {
 static void LightOnLink(GLuint p) {
     GLint l = o_glGetUniformLocation(p, "tyLt");
     if (l >= 0) g_ltLoc[p] = l;
-    if (p < kTexProgs) { g_progShadeOffLoc[p] = o_glGetUniformLocation(p, "tyShadeOff"); g_progShadeOffLast[p] = -1.0f; }
+    if (p < kTexProgs) { g_progShadeOffLoc[p] = o_glGetUniformLocation(p, "tyShadeOff"); g_progShadeOffLast[p] = -1.0f; g_progBedLoc[p] = o_glGetUniformLocation(p, "tyBedFix"); }
 }
 // per-frame parameter block (same for all programs); smoothed sky colour follows the engine's fog colour
 static float g_ltBlock[8][4];
@@ -119,6 +122,44 @@ static void LightFrame() {
     for (int i = 0; i < 3; i++) g_ltBlock[5][i] = ltOn && g_ltShadowTint ? g_ltFill * g_ltSky[i] : 0.0f; g_ltBlock[5][3] = ltOn && g_ltShadowTint ? g_ltDepth : 0.0f;
     g_ltBlock[7][0] = g_shSkinBias; g_ltBlock[6][0] = g_shPlane ? 1.0f : 0.0f; g_ltBlock[6][1] = g_ltView ? 1.0f : 0.0f; g_ltBlock[6][2] = g_shPlaneClamp; g_ltBlock[6][3] = g_shZOff;
     static bool once; if (!once && g_haveFog) { once = true; logf("[light] fog=%.2f,%.2f,%.2f -> shade tint %.2f,%.2f,%.2f", g_fogColour[0], g_fogColour[1], g_fogColour[2], T[0], T[1], T[2]); }
+}
+// Pond bed (#82): the ground under see-through water already carries the cool shade when the water is drawn, so shaded water still looked blue from close up.
+// Right before a water draw the same geometry multiplies what lies behind it by the inverse of the shade, using the water surface's own shadow.
+// Stencil bit 7 keeps water made of several overlapping layers from doing it twice. Skipped when the window has no stencil or the engine is using it.
+static unsigned g_bedFrame = ~0u, g_bedDraws;
+static struct { GLint func, ref, mask, sfail, zfail, zpass, wmask, clear; GLboolean cm[4], dm; } bedS;
+typedef void(WINAPI* bed3_t)(GLenum, GLint, GLuint); typedef void(WINAPI* bedOp_t)(GLenum, GLenum, GLenum); typedef void(WINAPI* bedU_t)(GLuint); typedef void(WINAPI* bedI_t)(GLint); typedef void(WINAPI* bedP_t)(GLuint, GLint, GLfloat);
+static bed3_t bedFunc; static bedOp_t bedOp; static bedU_t bedMask; static bedI_t bedClear; static bedP_t bedPU;
+static bool WaterBedReady() {
+    static int ok = -1; if (ok >= 0) return ok == 1;
+    typedef void(WINAPI* att_t)(GLenum, GLenum, GLenum, GLint*); att_t att = (att_t)GLProc("glGetFramebufferAttachmentParameteriv");
+    bedFunc = (bed3_t)GLProc("glStencilFunc"); bedOp = (bedOp_t)GLProc("glStencilOp"); bedMask = (bedU_t)GLProc("glStencilMask"); bedClear = (bedI_t)GLProc("glClearStencil"); bedPU = (bedP_t)GLProc("glProgramUniform1f");
+    GLint bits = 0; if (att) att(0x8CA9, 0x1802 /*STENCIL*/, 0x8217 /*STENCIL_SIZE*/, &bits);
+    ok = LoadGX() && bedFunc && bedOp && bedMask && bedClear && bedPU && bits >= 8;
+    logf("[light] pond bed pass: %s (stencil bits %d)", ok ? "available" : "not available", bits);
+    return ok == 1;
+}
+static bool WaterBedBegin() {
+    GLuint p = g_curProg;
+    if (p >= kTexProgs || g_progBedLoc[p] < 0 || g_progShadeOffLast[p] != 1.0f || g_curFBO != 0 || !g_blendOn || g_blendS != 0x0302 || g_blendD != 0x0303) return false;
+    if (!g_ltEnable || g_abOff || !g_ltShadowTint || g_ltTintAmt <= 0.0f || !WaterBedReady() || gx.IsEnabled(0x0B90)) return false;
+    gx.GetIntegerv(0x0B92, &bedS.func); gx.GetIntegerv(0x0B97, &bedS.ref); gx.GetIntegerv(0x0B93, &bedS.mask); gx.GetIntegerv(0x0B94, &bedS.sfail); gx.GetIntegerv(0x0B95, &bedS.zfail); gx.GetIntegerv(0x0B96, &bedS.zpass); gx.GetIntegerv(0x0B98, &bedS.wmask);
+    gx.GetBooleanv(0x0C23, bedS.cm); gx.GetBooleanv(0x0B72, &bedS.dm);
+    bedMask(0x80);
+    if (g_bedFrame != g_frame) {
+        g_bedFrame = g_frame; gx.GetIntegerv(0x0B91, &bedS.clear); GLboolean sc = gx.IsEnabled(0x0C11);
+        if (sc) o_glDisable(0x0C11); bedClear(0); o_glClear(0x0400); bedClear(bedS.clear); if (sc) o_glEnable(0x0C11);
+    }
+    o_glEnable(0x0B90); bedFunc(0x0205 /*NOTEQUAL*/, 0x80, 0x80); bedOp(0x1E00 /*KEEP*/, 0x1E00, 0x1E01 /*REPLACE*/);
+    o_glDepthMask(0); o_glColorMask(1, 1, 1, 0); o_glBlendFunc(0x0306 /*DST_COLOR*/, 1);   // dst + dst * (gain - 1)
+    bedPU(p, g_progBedLoc[p], 1.0f);
+    if (!g_bedDraws++) logf("[light] pond bed pass first run");
+    return true;
+}
+static void WaterBedEnd() {
+    bedPU(g_curProg, g_progBedLoc[g_curProg], 0.0f);
+    o_glBlendFunc(g_blendS, g_blendD); o_glColorMask(bedS.cm[0], bedS.cm[1], bedS.cm[2], bedS.cm[3]); o_glDepthMask(bedS.dm);
+    bedFunc(bedS.func, bedS.ref, (GLuint)bedS.mask); bedOp(bedS.sfail, bedS.zfail, bedS.zpass); bedMask((GLuint)bedS.wmask); o_glDisable(0x0B90);
 }
 static void LightApply(GLuint p) {
     auto it = g_ltLoc.find(p); if (it == g_ltLoc.end()) return;
