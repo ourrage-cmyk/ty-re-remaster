@@ -103,7 +103,7 @@ static void LogoFromWood(Art* wood) {
     free(ink); a->w = w; a->h = h; ArtWrap(a);
 }
 static void LoadArt(void) {
-    int big = g_scale > 1.3f;
+    int big = g_scale > 1.3f || GetSystemMetrics(SM_CXSCREEN) > 1900;   // the window may be made to fill the screen later
     if (LoadDds(&g_art[A_ROCK], L"fe_999_bg_rock", 512)) ArtWrap(&g_art[A_ROCK]);
     if (LoadDds(&g_art[A_SCENE], L"fe_005_loadingscrn_a1", big ? 4096 : 2048)) ArtWrap(&g_art[A_SCENE]);
     if (LoadDds(&g_art[A_TY], L"fe_003_tygraphic", big ? 1024 : 512)) ArtWrap(&g_art[A_TY]);
