@@ -14,7 +14,7 @@ From installing v1.0.0 on a clean copy of the game.
 - **Launcher had no artwork on a normal install** (flat blue and brown, no Ty, no logo): it only looked for the pictures in `PC_External`, which is a texture pack and not part of the Steam game. It now reads them from the game's `Data_PC.rkv`, and still prefers a `PC_External` file where there is one. If neither has a picture, a drawn sunset takes the place of the flat colours.
 - **Installing over an older version reset the F10 panel key**: any key given by name, such as `F9`, was taken for "off" and became F10. Your key is kept now.
 - **Uninstalling left files behind**: shader copies, session reports and test pictures in the `tyrender` folder are now removed too. Your own files and the pictures in `Screenshots` stay.
-- **Setup asked for administrator rights** although it seldom needs them. It now asks only when the game folder is write-protected.
+- **Setup asked for administrator rights** although it seldom needs them. It now asks only when the game folder, or files an older setup left there, are write-protected. Settings and logs then stay open to the player.
 - The renderer no longer saves a copy of every game shader (`[debug] DumpShaders`, now 0 by default), and the log starts with the version and build.
 
 ## v1.0.0

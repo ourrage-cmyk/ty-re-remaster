@@ -73,19 +73,43 @@ static void SelfFolder(void) {
     GetModuleFileNameW(NULL, g_self, MAX_PATH); wchar_t* s = wcsrchr(g_self, L'\\'); if (s) s[1] = 0;
 }
 
-// 1 = the game folder is write-protected for this user and a copy of this program with administrator rights was started (or refused): the caller ends.
+// 1 = this file exists and this user may not change it, for example because an older setup wrote it with administrator rights.
+static int Locked(const wchar_t* dir, const wchar_t* name) {
+    wchar_t p[MAX_PATH]; Join(p, dir, name);
+    HANDLE h = CreateFileW(p, GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return 0; }
+    return GetLastError() == ERROR_ACCESS_DENIED;   // not found or in use: administrator rights would not help
+}
+// 1 = the game folder or one of the mod's files in it is write-protected for this user and a copy of this program with administrator rights was started (or refused): the caller ends.
 static int NeedElevation(void) {
     if (g_dry || g_elevated) return 0;
     wchar_t p[MAX_PATH]; Join(p, g_dir, L"tyrender_write_test.tmp");
     HANDLE h = CreateFileW(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
-    if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return 0; }
-    if (GetLastError() != ERROR_ACCESS_DENIED || g_quiet) return 0;
+    int locked = h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED;
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    static const wchar_t* const made[] = { L"TYLauncher.exe", L"tyrender.dll", L"TY_tyrender.exe", L"tyrender.ini", L"tyrender.log", UNINSTALL_EXE, L"tyrender\\install.ini", L"tyrender\\install.log" };
+    for (int i = 0; i < (int)(sizeof made / sizeof made[0]); i++) locked = locked || Locked(g_dir, made[i]);
+    if (!locked || g_quiet) return 0;
     wchar_t exe[MAX_PATH], dir[MAX_PATH], args[MAX_PATH + 40]; GetModuleFileNameW(NULL, exe, MAX_PATH);
     wcscpy(dir, g_dir); size_t L = wcslen(dir); if (L && dir[L - 1] == L'\\') dir[L - 1] = 0;   // a backslash before the closing quote would escape it
     swprintf(args, MAX_PATH + 40, L"--elevated --dir \"%ls\"", dir);
     if ((INT_PTR)ShellExecuteW(NULL, L"runas", exe, args, NULL, SW_SHOWNORMAL) <= 32)
         Say(L"The game folder can only be changed with administrator rights, and Windows did not grant them. Nothing was changed.", MB_ICONWARNING, MB_OK);
     return 1;
+}
+
+// Files written with administrator rights may be closed to the player, but the launcher and the game change the settings and write logs
+// without them. Opens tyrender.ini and the tyrender folder to all users of this PC; the programs stay protected.
+static void OpenSettings(void) {
+    if (g_dry || !IsUserAnAdmin()) return;
+    wchar_t sys[MAX_PATH], cmd[MAX_PATH * 2]; GetSystemDirectoryW(sys, MAX_PATH);
+    static const wchar_t* const what[2][2] = { { L"tyrender.ini", L"*S-1-5-32-545:(M)" }, { L"tyrender", L"*S-1-5-32-545:(OI)(CI)(M)\" /t /c /q" } };
+    for (int i = 0; i < 2; i++) {
+        swprintf(cmd, MAX_PATH * 2, i ? L"\"%ls\\icacls.exe\" \"%ls%ls\" /grant \"%ls" : L"\"%ls\\icacls.exe\" \"%ls%ls\" /grant \"%ls\"", sys, g_dir, what[i][0], what[i][1]);
+        STARTUPINFOW si = { sizeof si }; PROCESS_INFORMATION pi; DWORD rc = 1;
+        if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) { WaitForSingleObject(pi.hProcess, 15000); GetExitCodeProcess(pi.hProcess, &rc); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+        Log(L"permissions: %ls opened for the players of this PC (%lu)", what[i][0], rc);
+    }
 }
 
 // ------------------------------------------------------------ embedded payload
