@@ -39,7 +39,7 @@ static bool GIMaskBegin() {
     if (!g_giMask || !g_giEnable || g_giOffFile || g_abOff || g_giStrength <= 0 || g_giMaskRan == g_frame || !g_curProg || !gx.GetIntegerv || !gx.GetBooleanv || !gx.IsEnabled || !g_texFlagArr) return false;
     unsigned unit = g_progDiffUnit[g_curProg < 8192 ? g_curProg : 0] & 31;
     if (!(MatPolicy(g_bound2D[unit]).giBits & g_giMask)) return false;
-    if (!gmTried) { gmTried = true; gmBFS = (gm_bfs_t)GLProc("glBlendFuncSeparate"); }
+    if (!gmTried) { gmTried = true; gmBFS = (gm_bfs_t)o_wglGetProcAddress("glBlendFuncSeparate"); /* the driver's own: the hook would change g_blendS/D */ }
     if (!gmBFS) return false;
     gx.GetIntegerv(0x8CA6, &gmS.fbo); if (gmS.fbo != 0) return false;
     gx.GetIntegerv(0x80C9, &gmS.bs); gx.GetIntegerv(0x80C8, &gmS.bd); gx.GetIntegerv(0x80CB, &gmS.bsa); gx.GetIntegerv(0x80CA, &gmS.bda);
@@ -61,11 +61,13 @@ static float g_giGrass = 0.1f;   // [gi] GrassLight: share of the bounce light t
 static bool GIGrassBegin() {
     if (!g_giMask || !g_giEnable || g_giOffFile || g_abOff || g_giStrength <= 0 || g_giMaskRan == g_frame || g_curFBO != 0 || !g_curProg || g_curProg >= 8192) return false;
     if (!g_progGrass[g_curProg] && !(TexFlags(g_bound2D[g_progDiffUnit[g_curProg] & 31]) & TF_GRASS)) return false;
-    if (!gmTried) { gmTried = true; gmBFS = (gm_bfs_t)GLProc("glBlendFuncSeparate"); }
+    if (!gmTried) { gmTried = true; gmBFS = (gm_bfs_t)o_wglGetProcAddress("glBlendFuncSeparate"); /* the driver's own: the hook would change g_blendS/D */ }
     if (!gmBFS) return false;
     if (g_blendOn) gmBFS(g_blendS, g_blendD, 0, 0x0303 /*ONE_MINUS_SRC_ALPHA*/); else { gmBFS(1, 0, 0, 0); o_glEnable(0x0BE2); }
     if (g_giMaskFrame != g_frame) { g_giMaskFrame = g_frame; g_giMaskFrameDraws = 0; }
-    g_giMaskFrameDraws++; g_giMaskDraws++; g_giGrassDraws++; return true;
+    g_giMaskFrameDraws++; g_giMaskDraws++; g_giGrassDraws++;
+    { static std::set<GLuint> seen; GLuint tex = g_bound2D[g_progDiffUnit[g_curProg] & 31]; if (seen.size() < 40 && seen.insert(tex).second) { auto it = g_texNameById.find(tex); logf("[gi] grass: %s blend=%d %#x/%#x", it != g_texNameById.end() ? it->second.c_str() : "?", (int)g_blendOn, g_blendS, g_blendD); } }
+    return true;
 }
 static void GIGrassEnd() { if (!g_blendOn) o_glDisable(0x0BE2); o_glBlendFunc(g_blendS, g_blendD); }
 
@@ -436,6 +438,7 @@ static bool GIHiz(GLuint depthTex, int w, int h, const float* invVP, const float
         if (scissor) o_glDisable(0x0C11);                                   // scissor clips blits
         o_glBindFramebuffer(0x8CA8, 0); o_glBindFramebuffer(0x8CA9, g2.fbo);  // read FB0, draw into the GI fbo
         GLenum blitBuf[1] = {0x8CE0}; o_glFramebufferTexture2D(0x8CA9, 0x8CE0, 0x0DE1, g2.texMask, 0); g2.DrawBuffers(1, blitBuf);
+        if (!o_glBlitFramebuffer) o_glBlitFramebuffer = (glBlitFramebuffer_t)o_wglGetProcAddress("glBlitFramebuffer");   // only known once the game has asked for it
         o_glBlitFramebuffer(0, 0, w, h, 0, 0, hw, hh, 0x4000 /*COLOR*/, 0x2600 /*NEAREST*/);
         if (scissor) o_glEnable(0x0C11);
         useMask = true;

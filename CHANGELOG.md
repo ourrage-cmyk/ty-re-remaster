@@ -12,6 +12,7 @@ From the owner's playtest of 2026-12-23
 - **Grass looked lit up in the shade**: grass blades get a tenth of the bounce light (`[gi] GrassLight=0.1`) and give none. Grass shadows now follow the shadow darkness; they stayed light when the ground got darker. Very dark surfaces also reflect less.
 - **Bump per surface**: stronger on wood, gentler and coarser on ground, chosen by texture name (`[pbr] SurfaceBump=1`, `WoodBump=1.25`, `GroundBump=0.4`). No extra texture reads.
 - **F10**: "All effects" compares with the original game at one key press (not saved), fog strength goes to 12, the comparison pictures say on the screen which effect is being photographed (not in the files), and the panel comes back when they are done.
+- **Possible crash in the bounce light** when the game had not yet used a certain driver function (seen in the stand-in only).
 - **"Original game" pictures** still had this mod's shine and fog settings. They are now off as well.
 
 Fixed
