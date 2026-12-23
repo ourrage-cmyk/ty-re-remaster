@@ -6,6 +6,9 @@ Builds are identified by the git commit in the launcher title bar. "Untested" me
 
 Checked in a small stand-in program that runs the real renderer in the cloud, not yet in the game. Every item needs the owner's playtest.
 
+Launcher redesign (seen under Wine, not yet on Windows)
+- A dark game-launcher window: a home screen with graphics quality and a large Play button, and a Settings view with a side menu (Effects, Light & shadow, Fog & air, Picture, Tools). Every setting has its description and cost next to it. The window is sharp on scaled displays. Enter plays, Esc goes back; mouse, keyboard and gamepad work.
+
 Fixed
 - **Fire, water, glow and leaf cards ignore the fog** (#4, #115, #82): the game draws them after the fog pass. They now take the same fog as what is behind them (`[fog] LateVolume=1`). The older boost keys could not work, because the game's own fog is zero before its start distance; they are now neutral and only used with `LateVolume=0`.
 - **Fog too heavy looking down**: density below the camera is capped (`[atmos] DownDensity=3.0`; it could reach 20 times).

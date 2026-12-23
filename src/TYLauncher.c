@@ -5,7 +5,6 @@
 // Command line: --play (skip the window, start with current settings)  --wait (wait for game exit)  --noinject (stock game)
 // Everything else on the command line is passed to the game.
 #include <windows.h>
-#include <commctrl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

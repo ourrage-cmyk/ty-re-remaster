@@ -17,7 +17,7 @@ $rc = Join-Path $out 'payload.rc'
 Set-Content -Path $rc -Value @(('1 RCDATA "' + ("$out\tyrender.dll" -replace '\\', '/') + '"'), ('2 RCDATA "' + ("$src\default_tyrender.ini" -replace '\\', '/') + '"')) -Encoding ascii
 & "$bin\i686-w64-mingw32-windres.exe" -O coff -o "$out\payload.res.o" $rc
 if ($LASTEXITCODE) { throw 'payload resource build failed' }
-& "$bin\i686-w64-mingw32-clang.exe" -O2 -static -municode -mwindows -Wall "-I$out" -o "$out\TYLauncher.exe" "$src\TYLauncher.c" "$out\payload.res.o" -lshell32 -lcomctl32
+& "$bin\i686-w64-mingw32-clang.exe" -O2 -static -municode -mwindows -Wall "-I$out" -o "$out\TYLauncher.exe" "$src\TYLauncher.c" "$out\payload.res.o" -lshell32 -lgdi32 -lgdiplus
 if ($LASTEXITCODE) { throw 'TYLauncher.exe build failed' }
 # TY HD Renderer Uninstall.exe (no payload), then TY HD Renderer Setup.exe: one file that embeds TYLauncher.exe, the uninstaller,
 # tyrender.dll and the default ini (resources 1-4, see installer\setup.c). Both are built from installer\ and share installer\common.inc.

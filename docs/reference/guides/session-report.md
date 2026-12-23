@@ -11,7 +11,7 @@ The file is produced by `src/sesslog.inl`. How it is written is on [10-logging-t
 ## Where it is
 
 - **Folder:** `<game folder>\tyrender\logs\`. The file name is `TYHD_report_<yyyymmdd-hhmmss>_<build>.txt` (`src/sesslog.inl:262-263`). The build id is in the launcher title bar.
-- **Launcher button:** Advanced tab, "Report a problem / open logs folder" (`src/launcher_ui.inc:479`; the tab is listed at `:472`). It opens that folder in Explorer and shows a status line. It does not send anything (`src/launcher_ui.inc:500`).
+- **Launcher button:** Settings > Tools > "Open folder" (`Activate`, `BT_REPORT`, in `src/launcher_ui.inc`). It opens that folder in Explorer and shows a status line. It does not send anything.
 - **When it appears:** when the game draws its first frame, not when the launcher starts (`src/sesslog.inl:327-330`). If the game crashes before any frame is drawn, there may be no report (inferred).
 - **Builds:** the session report is listed in the Unreleased section of the CHANGELOG and not in the v0.3.5 section. Older builds therefore do not write one (inferred from the CHANGELOG).
 
