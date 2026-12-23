@@ -92,7 +92,7 @@ Slider label and range (from `src/launcher_ui.inc:18-32`):
 | Bounce light | `[gi] Strength` | 0.00 to 3.00 |
 | Fog amount | `[fog] Amount` | 0.00 to 3.00 |
 | Fog distance | `[fog] Distance` | 0.30 to 4.00 |
-| Distance haze | `[atmos] Intensity` | 0.00 to 4.00 |
+| Distance haze | `[atmos] Intensity` | 0.00 to 12.00 |
 | Light shafts | `[atmos] SunIntensity` | 0.00 to 8.00 |
 | Contact shadows | `[atmos] ContactShadows` | 0.00 to 1.00 |
 | Surface relief | `[tess] ReliefDepth` | 0.00 to 10.00 |

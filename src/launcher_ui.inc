@@ -25,7 +25,7 @@ static Slider g_sl[] = {
     { L"gi",      L"Strength",      L"Bounce light",        0.00f, 3.00f, 0.70f, L"Strength of light bouncing between surfaces. Needs Bounce light." },
     { L"fog",     L"Amount",        L"Fog amount",          0.00f, 3.00f, 1.00f, L"Strength of the game's own fog." },
     { L"fog",     L"Distance",      L"Fog distance",        0.30f, 4.00f, 1.00f, L"How far away the game's own fog starts." },
-    { L"atmos",   L"Intensity",     L"Distance haze",       0.00f, 4.00f, 1.20f, L"Dust and haze over far-away scenery. Needs Fog and sun beams." },
+    { L"atmos",   L"Intensity",     L"Distance haze",       0.00f, 12.00f, 1.20f, L"Dust and haze over far-away scenery. Needs Fog and sun beams." },
     { L"atmos",   L"SunIntensity",  L"Sun beams",        0.00f, 8.00f, 2.00f, L"Brightness of sun beams. Needs Fog and sun beams." },
     { L"atmos",   L"ContactShadows",L"Contact shadows",     0.00f, 1.00f, 0.00f, L"Small sharp shadows where things touch the ground. Slower." },
     { L"tess",    L"ReliefDepth",   L"Surface relief",      0.00f, 10.00f, 3.00f, L"Depth of cracks and grain. Needs Surface detail." },
