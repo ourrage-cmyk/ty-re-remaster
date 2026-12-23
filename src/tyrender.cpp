@@ -359,6 +359,28 @@ HOOK(GLint, glGetUniformLocation, (GLuint p, const GLchar* n)) {
     if (l >= 0) for (int i = 1; i < 9; i++) if (!strcmp(n, names[i])) g_namedLocs[((uint64_t)p << 32) | (uint32_t)l] = i;
     return l;
 }
+typedef PROC(WINAPI* wglGetProcAddress_t)(LPCSTR);
+static wglGetProcAddress_t o_wglGetProcAddress;
+// The game lists the active uniforms of every program it links and stores one record per uniform, indexed by its own table of known names. A name it does
+// not know ("** Unknown uniform: tyFog[0]" in TyOutputLog.txt) gets index -1 and is stored anyway: the record pointer lands on the "attribute 4 is used"
+// byte (0x34 + 4), so attribute 4 is switched on or off by the low byte of a heap address (grass and skinned meshes need it: missing grass, exploded Ty),
+// and every program switch uploads value slot -1, a glUniform*v read up to 1 MB behind a 32 KB heap block (driver crash). So the game must never see
+// the uniforms this DLL adds. All of them start with "ty"; no uniform of the game does.
+typedef void(WINAPI* glGetActiveUniform_t)(GLuint, GLuint, GLsizei, GLsizei*, GLint*, GLenum*, GLchar*); static glGetActiveUniform_t o_glGetActiveUniform;
+static std::unordered_map<GLuint, std::vector<GLuint>> g_gameUniforms;   // program -> real indices of the uniforms the game may see
+HOOK(void, glGetProgramiv, (GLuint p, GLenum pn, GLint* v)) {
+    o_glGetProgramiv(p, pn, v);
+    if (pn != 0x8B86 /*GL_ACTIVE_UNIFORMS*/ || !v) return;
+    if (!o_glGetActiveUniform) o_glGetActiveUniform = (glGetActiveUniform_t)o_wglGetProcAddress("glGetActiveUniform");
+    if (!o_glGetActiveUniform) return;
+    std::vector<GLuint>& l = g_gameUniforms[p]; l.clear();
+    for (GLint i = 0; i < *v; i++) { char n[256] = ""; GLsizei len = 0; GLint sz = 0; GLenum ty = 0; o_glGetActiveUniform(p, i, sizeof n, &len, &sz, &ty, n); if (strncmp(n, "ty", 2)) l.push_back(i); }
+    *v = (GLint)l.size();
+}
+static void WINAPI h_glGetActiveUniform(GLuint p, GLuint i, GLsizei cap, GLsizei* len, GLint* sz, GLenum* ty, GLchar* n) {
+    auto l = g_gameUniforms.find(p); if (l != g_gameUniforms.end() && i < l->second.size()) i = l->second[i];
+    o_glGetActiveUniform(p, i, cap, len, sz, ty, n);
+}
 HOOK(void, glUniformMatrix4fv, (GLint l, GLsizei c, GLboolean t, const GLfloat* v)) {
     CAP("glUniformMatrix4fv loc=%d count=%d", l, c);
     if (c == 1 && g_curFBO == 0 && !g_skinProgs.empty() && g_skinProgs.count(g_curProg)) { auto mi = g_modelLocOf.find(g_curProg); if (mi != g_modelLocOf.end() && mi->second == l) AddChar(v, t); }
@@ -449,8 +471,6 @@ HOOK(void, glUniform1i, (GLint l, GLint v)) {
     o_glUniform1i(l, v);
 }
 
-typedef PROC(WINAPI* wglGetProcAddress_t)(LPCSTR);
-static wglGetProcAddress_t o_wglGetProcAddress;
 #include "tex.inl"
 struct ProcHook { const char* name; void* hook; void** orig; };
 #define PH(n) { #n, (void*)h_##n, (void**)&o_##n }
@@ -469,7 +489,7 @@ static ProcHook g_procHooks[] = {
     PH(glBlendFuncSeparate), PHA("glBlendFuncSeparateEXT", glBlendFuncSeparate),
     PH(glAttachShader), PHA("glAttachObjectARB", glAttachShader),
     PH(glLinkProgram), PHA("glLinkProgramARB", glLinkProgram),
-    PH(glGetUniformLocation), PHA("glGetUniformLocationARB", glGetUniformLocation),
+    PH(glGetProgramiv), PH(glGetActiveUniform), PH(glGetUniformLocation), PHA("glGetUniformLocationARB", glGetUniformLocation),
     PH(glUniformMatrix4fv), PHA("glUniformMatrix4fvARB", glUniformMatrix4fv),
     PH(glShaderSource), PHA("glShaderSourceARB", glShaderSource),
     PH(glUniform4fv), PHA("glUniform4fvARB", glUniform4fv), PH(glUniform4f), PHA("glUniform4fARB", glUniform4f), PH(glUniform1i), PHA("glUniform1iARB", glUniform1i),
