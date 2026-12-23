@@ -23,7 +23,7 @@ Every key in the code appears in exactly one table on the four settings pages (2
 |---|---|---|---|---|
 | `CaptureFrame` (int frame number) | `0` (tyrender.cpp:58) | not in file | Restart (startup only, tyrender.cpp:714) | Frame number to capture into `tyrender.log`; `0` = off. The env var `TYRENDER_CAPTURE` overrides it (tyrender.cpp:63). |
 | `CaptureFrame2` (int frame number) | `0` (tyrender.cpp:59) | not in file | Restart | A second capture frame (tyrender.cpp:622). |
-| `DumpShaders` (int 0/1) | `1` (tyrender.cpp:60) | not in file | Restart | 1 = write each compiled shader source to `tyrender\dump` once per hash (tyrender.cpp:369-372). **On by default.** |
+| `DumpShaders` (int 0/1) | `0` (tyrender.cpp:60) | not in file | Restart | 1 = write each compiled shader source to `tyrender\dump` once per hash (tyrender.cpp:369-372). **On by default.** |
 | `OverrideShaders` (int 0/1) | `1` (tyrender.cpp:61) | not in file | Restart | 1 = a file `tyrender\override\<hash>.glsl` replaces the source at compile time (tyrender.cpp:375). |
 | `ForceFallback` (int bit mask) | `0` (ao.inl:491) | not in file | Restart (inferred: read at compile or init) | Test switch that makes one effect fail on purpose. Bits in the next table. |
 | `ShadowView` (int 0/1) | `0` (light.inl:24) | not in file | Live in code (reload re-reads it); comment says restart | 1 = shadow term alone, white lit, black shadow (light.inl:24, 117). |
@@ -108,7 +108,7 @@ Not applicable to the switches above, except that `DumpShaders=1` writes a file 
 ## Discrepancies
 
 1. **[debug] GpuProf.** `src/gpuprof.inl:3` says `[debug] GpuProf=0` disables the GPU timers. No code reads that key. `g_gpEnable` is set to 1 unconditionally (`src/gpuprof.inl:5`). The plan's Appendix A lists `GpuProf=1` as a key. The first pass also flagged this. The timers cannot be turned off by ini.
-2. **[debug] DumpShaders default.** Code default is 1 (`src/tyrender.cpp:60`), so a fresh install writes shader dumps to `tyrender\dump`. The README settings table does not list `DumpShaders` at all. Not a conflict, but users may not expect it.
+2. **[debug] DumpShaders default.** Off since v1.0.1. Before that every install wrote shader dumps to `tyrender\dump`.
 3. **[debug] ShadowView.** Comment says restart-only (`src/light.inl:24`). Code re-reads it on reload (`src/tyrender.cpp:598` calls `LoadLightConfig`) and writes it into the block (`src/light.inl:117`). See the post and shadows page.
 4. **[overlay] Key default.** Code default 0 (`src/overlay.inl:43`), shipped F10 (`ini:115`). The installer changes a stored 0 to F10 (`installer/setup.c:60-62`). Consistent with the first pass, and the first pass's wording is correct.
 5. **[shots] Preset case.** Code default `custom` (`src/abshot.inl:89`); the launcher writes `Custom` (`src/launcher_ui.inc:242`) when no preset matches. File names therefore differ in case for the same mix.

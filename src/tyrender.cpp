@@ -38,7 +38,7 @@ static FILE* g_log;
 static int g_textClear = 1;   // [text] Clear (layers.inl)
 struct DrawLayer { GLuint fbo, col, dep; int w, h; unsigned frame; bool failed; }; static DrawLayer g_markLayer, g_textLayer;   // layers.inl
 static float g_probeX = 0.5f, g_probeY = 0.5f;   // [debug] ProbeX, ProbeY (probe.inl)
-static int g_capFrame1, g_capFrame2, g_dumpShaders = 1, g_overrideShaders = 1;
+static int g_capFrame1, g_capFrame2, g_dumpShaders = 0, g_overrideShaders = 1;
 static unsigned g_frame;              // frames presented so far
 static bool g_cap;                    // capturing current frame
 static unsigned g_draws;
@@ -69,7 +69,7 @@ static void LoadConfig() {
     char ini[MAX_PATH]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
     g_capFrame1 = GetPrivateProfileIntA("debug", "CaptureFrame", 0, ini);
     g_capFrame2 = GetPrivateProfileIntA("debug", "CaptureFrame2", 0, ini);
-    g_dumpShaders = GetPrivateProfileIntA("debug", "DumpShaders", 1, ini);
+    g_dumpShaders = GetPrivateProfileIntA("debug", "DumpShaders", 0, ini);
     g_textClear = GetPrivateProfileIntA("text", "Clear", 1, ini);
     { char pb[32]; GetPrivateProfileStringA("debug", "ProbeX", "0.5", pb, sizeof pb, ini); g_probeX = fminf(fmaxf((float)atof(pb), 0.0f), 1.0f); GetPrivateProfileStringA("debug", "ProbeY", "0.5", pb, sizeof pb, ini); g_probeY = fminf(fmaxf((float)atof(pb), 0.0f), 1.0f); }
     g_overrideShaders = GetPrivateProfileIntA("debug", "OverrideShaders", 1, ini);
@@ -839,6 +839,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     LoadFogConfig();
     LoadTessConfig();
     LoadPbrConfig(); LoadLightConfig(); LoadShotConfig(); LoadOverlayConfig(); LoadTexTags(); LoadEmitConfig();
+    logf("TY HD Renderer %s build %s", TY_VERSION_A, TY_BUILD_ID_A);
     logf("tyrender stage1 loaded. paths in this log are relative to the game folder. capture=%d,%d dump=%d override=%d", g_capFrame1, g_capFrame2, g_dumpShaders, g_overrideShaders);
     Install();
     CheckOrig("SwapBuffers", (void*)o_SwapBuffers);
