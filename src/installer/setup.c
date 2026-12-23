@@ -58,7 +58,8 @@ static int InstallSettings(void) {
     int added = IniMergeMissing(d, size, ini);   // keys already in the file keep their values
     Log(L"settings: %d missing key(s) added", added);
     // The shipped ini used to have [overlay] Key=0 (the F10 panel was off). Installs that still have that get F10; any other key is the user's choice.
-    if (GetPrivateProfileIntW(L"overlay", L"Key", -1, ini) == 0 && !g_dry) {
+    wchar_t key[32]; GetPrivateProfileStringW(L"overlay", L"Key", L"", key, 32, ini);   // as text: read as a number, "F9" is 0 too
+    if (!wcscmp(key, L"0") && !g_dry) {
         WritePrivateProfileStringW(L"overlay", L"Key", L"F10", ini); Log(L"settings: [overlay] Key 0 -> F10 (overlay panel on by default)");
     }
     return 1;
@@ -101,6 +102,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show) {
     } else if (!BrowseGame(g_dir)) return 0;
     wchar_t exe[MAX_PATH]; Join(exe, g_dir, L"TY.exe");
     if (!Exists(exe)) { wchar_t m[MAX_PATH + 200]; swprintf(m, MAX_PATH + 200, L"TY.exe was not found in:\n%ls\n\nChoose the folder that contains TY.exe.", g_dir); Say(m, MB_ICONERROR, MB_OK); return 1; }
+    if (NeedElevation()) return 0;
     SetupLog();
     Log(L"=== setup %ls build %ls dir=%ls dry=%d", g_version, TY_BUILD_ID, g_dir, g_dry);
     if (GameRunning()) { Fail(L"TY the Tasmanian Tiger is running. Close the game first, then run setup again."); return 1; }

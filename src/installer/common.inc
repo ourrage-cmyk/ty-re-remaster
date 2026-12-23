@@ -2,6 +2,7 @@
 // Both work on one game folder. Everything the install creates or replaces is listed in
 // <game>\tyrender\install.ini, so the uninstaller removes exactly those files and restores the originals.
 // Options (both programs): --dir <folder>  --dry-run (logs the plan to a file next to the exe, changes nothing)  --quiet (no dialogs)
+// app.manifest: both start without administrator rights and ask for them only when the game folder cannot be written (NeedElevation).
 #include <windows.h>
 #include <shlobj.h>
 #include <objbase.h>
@@ -22,8 +23,8 @@ static wchar_t g_dir[MAX_PATH];        // game folder (TY.exe lives here)
 static wchar_t g_tyr[MAX_PATH];        // <game>\tyrender  (mod work folder: manifest, backups, reload flag)
 static wchar_t g_log[MAX_PATH];        // log file (install.log in the game folder, or the dry-run log next to the exe)
 static wchar_t g_self[MAX_PATH];       // this program's own folder
-static int g_dry, g_quiet;
-static const wchar_t* g_version = L"v1.0.0";
+static int g_dry, g_quiet, g_elevated;
+static const wchar_t* g_version = L"v1.0.1";
 
 static void Join(wchar_t* out, const wchar_t* dir, const wchar_t* name) { swprintf(out, MAX_PATH, L"%ls%ls", dir, name); }
 static void JoinDir(wchar_t* out, const wchar_t* dir, const wchar_t* name) { swprintf(out, MAX_PATH, L"%ls%ls\\", dir, name); }
@@ -61,6 +62,7 @@ static int ParseArgs(wchar_t* dirOut) {
     for (int i = 1; i < argc; i++) {
         if (!wcscmp(argv[i], L"--dry-run")) g_dry = 1;
         else if (!wcscmp(argv[i], L"--quiet")) g_quiet = 1;
+        else if (!wcscmp(argv[i], L"--elevated")) g_elevated = 1;
         else if (!wcscmp(argv[i], L"--dir") && i + 1 < argc) { wcscpy(dirOut, argv[++i]); have = 1; }
     }
     if (have) { size_t L = wcslen(dirOut); if (L && dirOut[L - 1] != L'\\') wcscat(dirOut, L"\\"); }
@@ -69,6 +71,21 @@ static int ParseArgs(wchar_t* dirOut) {
 
 static void SelfFolder(void) {
     GetModuleFileNameW(NULL, g_self, MAX_PATH); wchar_t* s = wcsrchr(g_self, L'\\'); if (s) s[1] = 0;
+}
+
+// 1 = the game folder is write-protected for this user and a copy of this program with administrator rights was started (or refused): the caller ends.
+static int NeedElevation(void) {
+    if (g_dry || g_elevated) return 0;
+    wchar_t p[MAX_PATH]; Join(p, g_dir, L"tyrender_write_test.tmp");
+    HANDLE h = CreateFileW(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return 0; }
+    if (GetLastError() != ERROR_ACCESS_DENIED || g_quiet) return 0;
+    wchar_t exe[MAX_PATH], dir[MAX_PATH], args[MAX_PATH + 40]; GetModuleFileNameW(NULL, exe, MAX_PATH);
+    wcscpy(dir, g_dir); size_t L = wcslen(dir); if (L && dir[L - 1] == L'\\') dir[L - 1] = 0;   // a backslash before the closing quote would escape it
+    swprintf(args, MAX_PATH + 40, L"--elevated --dir \"%ls\"", dir);
+    if ((INT_PTR)ShellExecuteW(NULL, L"runas", exe, args, NULL, SW_SHOWNORMAL) <= 32)
+        Say(L"The game folder can only be changed with administrator rights, and Windows did not grant them. Nothing was changed.", MB_ICONWARNING, MB_OK);
+    return 1;
 }
 
 // ------------------------------------------------------------ embedded payload
