@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 #include <wchar.h>
 #include <shlobj.h>

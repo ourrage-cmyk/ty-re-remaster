@@ -362,6 +362,7 @@ static void* RoundPath(int x, int y, int w, int h, int rad) {
 }
 #include "launcher_art.inc"
 #include "launcher_font.inc"
+#include "launcher_logo.inc"
 static void Box(HDC dc, int x, int y, int w, int h, int rad, COLORREF fill, int alpha) {
     void *g, *b, *p; GdipCreateFromHDC(dc, &g); GdipSetSmoothingMode(g, 4); GdipCreateSolidFill(Argb(fill, alpha), &b);
     if (rad) { p = RoundPath(S(x), S(y), S(w), S(h), S(rad)); GdipFillPath(g, b, p); GdipDeletePath(p); }
@@ -472,29 +473,37 @@ static void DrawSettings(HDC dc) {
 }
 // Home, like the game's title screen: the title over the sky on the left, Ty on the right (both part of the background art).
 static void DrawHome(HDC dc) {
-    Picture(dc, A_RANG, 118, 58, 300, 300);
-    GameText(dc, L"TY", 118, C_ORANGE, 40, 112, 450, 150, 1, 2);
-    if (g_art[A_LOGO].img) Picture(dc, A_LOGO, 88, 240, 356, 356 * g_art[A_LOGO].h / g_art[A_LOGO].w);
-    else GameText(dc, L"the Tasmanian Tiger", 26, C_TEXT, 40, 250, 450, 40, 1, 1);
-    GameText(dc, L"HD Renderer", 36, C_YELLOW, 40, 366, 450, 50, 1, 2);
+    if (g_art[A_TITLE].img) Picture(dc, A_TITLE, 94, 66, 352, 352 * LOGO_H / LOGO_W);
+    else {   // without the game's logo model: the name in the menu font
+        Picture(dc, A_RANG, 118, 58, 300, 300);
+        GameText(dc, L"TY", 118, C_ORANGE, 40, 112, 450, 150, 1, 2);
+        if (g_art[A_LOGO].img) Picture(dc, A_LOGO, 88, 240, 356, 356 * g_art[A_LOGO].h / g_art[A_LOGO].w);
+        else GameText(dc, L"the Tasmanian Tiger", 26, C_TEXT, 40, 250, 450, 40, 1, 1);
+    }
+    GameText(dc, L"HD Renderer", 36, C_YELLOW, 40, 388, 450, 50, 1, 2);
 }
 static void DrawFooter(HDC dc) {
     wchar_t cost[80]; swprintf(cost, 80, L"%ls", g_note);
     GameText(dc, L"Graphics quality", 15, C_TEXT, 32, FOOT_Y + 12, 200, 20, 0, 1);
     Dot(dc, 470 - TextW(dc, cost, g_fSmall), FOOT_Y + 23, 4, g_overallLv == 0 ? C_GOOD : g_overallLv == 1 ? C_WARN : C_BAD, 255);
     Text(dc, cost, g_fSmall, C_MUTED, 184, FOOT_Y + 13, 296, 20, LINE1 | DT_RIGHT);
-    { int i = Find(W_PRESET, g_presetSel, 0); if (i >= 0) Boomerang(dc, g_it[i].r.left + 4, (g_it[i].r.top + g_it[i].r.bottom) / 2, 128); }
     for (int p = 0; p < NPRESET; p++) {
         int i = Find(W_PRESET, p, 0); if (i < 0) continue;
         RECT r = g_it[i].r;
+        if (p == g_presetSel || Hot(i)) {   // the chosen quality sits on a wooden plate
+            Box(dc, r.left + 4, r.top + 2, 100, 36, 18, p == g_presetSel ? C_ACCENT : C_HOVER, 255);
+            if (p == g_presetSel) Ring(dc, r.left + 4, r.top + 2, 100, 36, 18, C_GOLD, 2);
+        }
         GameText(dc, kPresets[p], 17, p == g_presetSel ? C_YELLOW : Hot(i) ? C_TEXT : C_ORANGE, r.left, r.top, 108, 40, 1, 1);
     }
     Text(dc, g_presetSel >= 0 ? kPresetNote[g_presetSel] : L"Custom settings. Pick a quality to start over.", g_fSmall, C_MUTED, 32, FOOT_Y + 92, 440, 20, LINE1);
     if (g_status[0]) Text(dc, g_status, g_fSmall, C_TEXT, 490, FOOT_Y + 36, 184, 48, DT_WORDBREAK | DT_RIGHT);
     int i = Find(W_PLAY, 0, 0);
-    if (i >= 0) { RECT r = g_it[i].r; int big = Hot(i) ? 6 : 0;
-        Picture(dc, A_RANG, r.left - 6 - big, r.top - 26 - big, 250 + 2 * big, 250 + 2 * big);
-        GameText(dc, L"Play", 42 + big / 2, Hot(i) ? C_TEXT : C_YELLOW, r.left + 14, r.top - 2, r.right - r.left, r.bottom - r.top, 1, 2); }
+    if (i >= 0) { RECT r = g_it[i].r; int big = Hot(i) ? 2 : 0, x = r.left - big, y = r.top - big, w = r.right - r.left + 2 * big, h = r.bottom - r.top + 2 * big;
+        Box(dc, x, y + 3, w, h, h / 2, RGB(20, 9, 2), 140);
+        Box(dc, x, y, w, h, h / 2, Hot(i) ? C_ACCENT2 : C_ACCENT, 255);
+        Ring(dc, x, y, w, h, h / 2, C_GOLD, 3);
+        GameText(dc, L"Play", 40, Hot(i) ? C_TEXT : C_YELLOW, x, y - 1, w, h, 1, 2); }
     i = Find(W_STOCK, 0, 0);
     if (i >= 0) { RECT r = g_it[i].r; GameText(dc, L"Play the original game", 14, Hot(i) ? C_TEXT : C_ORANGE, r.left, r.top, r.right - r.left, r.bottom - r.top, 1, 1); }
 }
@@ -667,7 +676,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         g_hw = h; GameResolution();
         g_fBold = Font(14, FW_SEMIBOLD, L"Segoe UI Semibold"); g_fText = Font(14, FW_NORMAL, L"Segoe UI");
         g_fSmall = Font(12, FW_NORMAL, L"Segoe UI");
-        LoadArt(); LoadGameFont(); if (g_art[A_ROCK].px) Tint(&g_art[A_ROCK], 80, 58, 40);
+        LoadArt(); LoadGameFont(); LoadTitleLogo(); if (g_art[A_ROCK].px) Tint(&g_art[A_ROCK], 80, 58, 40);
         HDC dc = GetDC(h); g_back[0] = MakeBack(dc, 0); g_back[1] = MakeBack(dc, 1); ReleaseDC(h, dc);
         HMODULE dwm = LoadLibraryW(L"dwmapi.dll");   // dark title bar on Windows 10 and 11
         if (dwm) { typedef HRESULT (WINAPI* Fn)(HWND, DWORD, const void*, DWORD); Fn set = (Fn)GetProcAddress(dwm, "DwmSetWindowAttribute"); BOOL on = TRUE; if (set) set(h, 20, &on, sizeof on); }

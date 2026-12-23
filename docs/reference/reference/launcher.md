@@ -44,7 +44,7 @@ The launcher draws the whole window itself (GDI+ shapes, GDI text) in a fixed 96
 | Settings > Tools | Highest game detail, Reset sliders, Start from Steam, Bug report folder, Edit `tyrender.ini`. |
 | Footer | Graphics quality (Low, Medium, High, Ultra), estimated performance cost, status text, Play, Play the original game. |
 
-The theme follows the game's menus. Art is read at run time from the player's installed game: `PC_External\fe_*.dds` (`src/launcher_art.inc`) and the menu font from `Data_PC.rkv` (`src/launcher_font.inc`). None of it is stored in the repository or the exe; without those files the launcher draws the same layout with flat colours and a Windows font.
+The theme follows the game's menus. Art is read at run time from the player's installed game: `PC_External\fe_*.dds` (`src/launcher_art.inc`) the menu font from `Data_PC.rkv` (`src/launcher_font.inc`) and the title logo, a 3D model in the same archive that is drawn once at start (`src/launcher_logo.inc`). None of it is stored in the repository or the exe; without those files the launcher draws the same layout with flat colours and a Windows font.
 
 Every clickable thing is an `Item` built by `Layout`. `Paint` draws the items, and mouse, keyboard and gamepad all act on the same list through `Activate`. A slider is greyed out while the effect it needs is off.
 

@@ -8,6 +8,7 @@ Checked in a small stand-in program that runs the real renderer in the cloud, no
 
 Launcher redesign (seen under Wine, not yet on Windows)
 - Themed after the game's menus, with the art and menu font read from your installed game (nothing from the game is shipped): a home screen with graphics quality and a large Play button, and a Settings view with a side menu (Effects, Light & shadow, Fog & air, Picture, Tools). Every setting has its description and cost next to it. The window is sharp on scaled displays. Enter plays, Esc goes back; mouse, keyboard and gamepad work.
+- The home screen shows the title screen's own 3D logo, drawn from your installed game. The chosen quality and Play are plain plates, so nothing is cut off at the bottom of the window.
 
 Fixed
 - **Fire, water, glow and leaf cards ignore the fog** (#4, #115, #82): the game draws them after the fog pass. They now take the same fog as what is behind them (`[fog] LateVolume=1`). The older boost keys could not work, because the game's own fog is zero before its start distance; they are now neutral and only used with `LateVolume=0`.

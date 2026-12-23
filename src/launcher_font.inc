@@ -8,7 +8,7 @@ typedef struct { int x, y, w, h; float adv; } Glyph;
 static Glyph g_glyph[256]; static float g_space; static DWORD* g_atlas; static int g_gameFont;
 #define ATLAS_W 1024
 #define ATLAS_H 512
-static BYTE* RkvRead(FILE* f, const char* name, int want) {
+static BYTE* RkvLoad(FILE* f, const char* name, int* len) {
     static BYTE* dir; static int fc;
     if (!dir) {
         int tail[2]; if (_fseeki64(f, -8, SEEK_END) || fread(tail, 4, 2, f) != 2) return NULL;
@@ -19,10 +19,14 @@ static BYTE* RkvRead(FILE* f, const char* name, int want) {
     }
     for (int i = 0; i < fc; i++) { const BYTE* e = dir + i * 0x40;
         if (_strnicmp((const char*)e, name, 32)) continue;
-        int size = *(const int*)(e + 0x24); unsigned off = *(const unsigned*)(e + 0x2C); if (size != want) return NULL;
-        BYTE* b = (BYTE*)malloc(size); if (b && !_fseeki64(f, off, SEEK_SET) && fread(b, 1, size, f) == (size_t)size) return b;
+        int size = *(const int*)(e + 0x24); unsigned off = *(const unsigned*)(e + 0x2C); if (size <= 0 || size > 16 << 20) return NULL;
+        BYTE* b = (BYTE*)malloc(size); if (b && !_fseeki64(f, off, SEEK_SET) && fread(b, 1, size, f) == (size_t)size) { *len = size; return b; }
         free(b); return NULL; }
     return NULL;
+}
+static BYTE* RkvRead(FILE* f, const char* name, int want) {   // only if it has exactly the expected size
+    int n = 0; BYTE* b = RkvLoad(f, name, &n); if (b && n != want) { free(b); b = NULL; }
+    return b;
 }
 static void LoadGameFont(void) {
     wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%lsData_PC.rkv", g_dir);

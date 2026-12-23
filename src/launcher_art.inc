@@ -9,7 +9,7 @@ int WINAPI GdipDrawLinesI(void*, void*, const POINT*, int);
 int WINAPI GdipSetPenLineJoin(void*, int);
 
 typedef struct { int w, h; DWORD* px; void* img; } Art;   // px = 0xAARRGGBB; img wraps px (which stays allocated)
-enum { A_ROCK, A_SCENE, A_TY, A_LOGO, A_RANG, A_ART1, A_ART2, A_N };
+enum { A_ROCK, A_SCENE, A_TY, A_LOGO, A_RANG, A_ART1, A_ART2, A_TITLE, A_N };
 static Art g_art[A_N];
 
 static void Dxt(const BYTE* src, DWORD* out, int w, int h, int dxt5) {
@@ -68,6 +68,11 @@ static void KeyOut(Art* a, int tol) {
         if (x > 0) PUSH(i - 1); if (x < w - 1) PUSH(i + 1); if (y > 0) PUSH(i - w); if (y < h - 1) PUSH(i + w);
     }
 #undef PUSH
+    for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) {   // soften the cut edge (seen: 1 = outside, after this pass)
+        int i = y * w + x, n = 0; for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) n += (a->px[i + dy * w + dx] >> 24) != 0;
+        st[i] = (a->px[i] >> 24) && n < 9 ? 255 * n / 9 : -1;
+    }
+    for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) { int i = y * w + x; if (st[i] >= 0) a->px[i] = (a->px[i] & 0x00FFFFFF) | (DWORD)st[i] << 24; }
     free(st); free(seen);
 }
 // The "the Tasmanian Tiger" lettering sits on white at the top of the wood texture: cut it out and give it a white rim, like the title screen.
