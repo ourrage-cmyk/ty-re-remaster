@@ -176,21 +176,21 @@ int WINAPI GdipFillPolygonI(void*, void*, const POINT*, int, int);
 #define FOOT_Y 500
 #define SIDE_W 200
 
-#define C_BG      RGB(18, 21, 27)
-#define C_HEADER  RGB(13, 15, 20)
-#define C_PANEL   RGB(24, 28, 37)
-#define C_CARD    RGB(34, 40, 52)
-#define C_HOVER   RGB(45, 52, 68)
-#define C_LINE    RGB(44, 51, 66)
-#define C_TEXT    RGB(238, 241, 246)
-#define C_MUTED   RGB(151, 161, 178)
-#define C_DIM     RGB(94, 102, 117)
-#define C_ACCENT  RGB(242, 140, 40)
-#define C_ACCENT2 RGB(255, 163, 71)
-#define C_ONACC   RGB(28, 17, 6)
-#define C_GOOD    RGB(92, 201, 139)
-#define C_WARN    RGB(242, 184, 75)
-#define C_BAD     RGB(240, 106, 106)
+// Colours of the game's menus: orange words, yellow for the chosen one, gold edges on brown rock.
+#define C_CARD    RGB(52, 26, 10)
+#define C_HOVER   RGB(112, 62, 26)
+#define C_TEXT    RGB(255, 248, 236)
+#define C_MUTED   RGB(226, 198, 164)
+#define C_DIM     RGB(156, 128, 100)
+#define C_ORANGE  RGB(246, 146, 20)
+#define C_YELLOW  RGB(255, 228, 28)
+#define C_GOLD    RGB(214, 160, 56)
+#define C_ACCENT  RGB(232, 124, 10)
+#define C_ACCENT2 RGB(255, 160, 40)
+#define C_ONACC   RGB(40, 18, 2)
+#define C_GOOD    RGB(132, 224, 110)
+#define C_WARN    RGB(255, 206, 60)
+#define C_BAD     RGB(255, 112, 84)
 
 enum { W_NAV = 1, W_SIDE, W_PRESET, W_PLAY, W_STOCK, W_CLASH, W_TOGGLE, W_SEG, W_SLIDER, W_BUTTON, W_DLGCOPY, W_DLGDONE };
 enum { TG_AO, TG_GI, TG_ATM, TG_TESS, TG_TESSALL, TG_POST, TG_AA, TG_SHADOW, TG_DETAIL, TG_EMIT, TG_N };
@@ -207,8 +207,8 @@ static float g_slVal[64];                            // the exact value in the i
 static int g_slPos[64], g_detail, g_emit, g_presetSel = -1, g_overallLv, g_tagLv[TG_N], g_slLv[64];
 static wchar_t g_status[400], g_clash[300], g_note[300];
 static float g_scale = 1.0f;
-static HFONT g_fTitle, g_fHead, g_fBig, g_fBold, g_fText, g_fSmall, g_fCaps, g_fLogo;
-static HBITMAP g_hero;
+static HFONT g_fBold, g_fText, g_fSmall;
+static HBITMAP g_back[2];
 static const wchar_t* kLvName[4] = { L"", L"Low", L"Medium", L"High" };
 static const wchar_t* kTotName[4] = { L"Low", L"Medium", L"High", L"Very high" };
 static const wchar_t* kPageName[PG_N] = { L"Effects", L"Light & shadow", L"Fog & air", L"Picture", L"Tools" };
@@ -360,6 +360,8 @@ static void* RoundPath(int x, int y, int w, int h, int rad) {
     GdipAddPathArcI(p, x + w - d, y + h - d, d, d, 0, 90); GdipAddPathArcI(p, x, y + h - d, d, d, 90, 90);
     GdipClosePathFigure(p); return p;
 }
+#include "launcher_art.inc"
+#include "launcher_font.inc"
 static void Box(HDC dc, int x, int y, int w, int h, int rad, COLORREF fill, int alpha) {
     void *g, *b, *p; GdipCreateFromHDC(dc, &g); GdipSetSmoothingMode(g, 4); GdipCreateSolidFill(Argb(fill, alpha), &b);
     if (rad) { p = RoundPath(S(x), S(y), S(w), S(h), S(rad)); GdipFillPath(g, b, p); GdipDeletePath(p); }
@@ -381,57 +383,33 @@ static void Text(HDC dc, const wchar_t* t, HFONT f, COLORREF col, int x, int y, 
 static int TextW(HDC dc, const wchar_t* t, HFONT f) { SIZE sz; SelectObject(dc, f); GetTextExtentPoint32W(dc, t, (int)wcslen(t), &sz); return (int)(sz.cx / g_scale + 0.5f); }
 #define LINE1 (DT_SINGLELINE | DT_VCENTER)
 
-// Home picture: a dusk sky over layered flat-topped hills, drawn once. Original artwork, no game assets.
-static void Ridge(void* g, const int (*pt)[2], int n, COLORREF col) {
-    POINT p[32]; void* b; int k = 0;
-    for (int i = 0; i < n; i++, k++) { p[k].x = S(pt[i][0]); p[k].y = S(pt[i][1]); }
-    p[k].x = S(WIN_W); p[k++].y = S(FOOT_Y); p[k].x = 0; p[k++].y = S(FOOT_Y);
-    GdipCreateSolidFill(Argb(col, 255), &b); GdipFillPolygonI(g, b, p, k, 0); GdipDeleteBrush(b);
-}
-static void Gradient(void* g, int y0, int y1, COLORREF top, COLORREF bottom, int aTop, int aBottom) {
-    POINT a = { 0, S(y0) - 1 }, z = { 0, S(y1) + 1 }; void* b;
-    GdipCreateLineBrushI(&a, &z, Argb(top, aTop), Argb(bottom, aBottom), 3, &b);
-    GdipFillRectangleI(g, b, 0, S(y0), S(WIN_W), S(y1) - S(y0)); GdipDeleteBrush(b);
-}
-static void MakeHero(HDC screen) {
-    HDC dc = CreateCompatibleDC(screen); g_hero = CreateCompatibleBitmap(screen, S(WIN_W), S(FOOT_Y)); HGDIOBJ old = SelectObject(dc, g_hero);
-    void* g; GdipCreateFromHDC(dc, &g); GdipSetSmoothingMode(g, 4);
-    Gradient(g, 0, 250, RGB(20, 24, 44), RGB(84, 46, 74), 255, 255);
-    Gradient(g, 250, FOOT_Y, RGB(84, 46, 74), RGB(228, 118, 54), 255, 255);
-    GdipDeleteGraphics(g);
-    Dot(dc, 700, 300, 128, RGB(255, 190, 110), 22); Dot(dc, 700, 300, 96, RGB(255, 196, 118), 40); Dot(dc, 700, 300, 66, RGB(255, 214, 150), 255);
-    GdipCreateFromHDC(dc, &g); GdipSetSmoothingMode(g, 4);
-    static const int back[][2] = { {0,352},{90,346},{128,306},{232,304},{262,350},{360,362},{440,330},{520,328},{556,364},{640,372},{760,366},{800,318},{884,316},{912,352},{960,356} };
-    static const int mid[][2] = { {0,398},{60,392},{150,404},{250,372},{320,374},{372,412},{480,418},{600,400},{660,408},{730,436},{850,398},{960,392} };
-    static const int front[][2] = { {0,438},{120,450},{220,430},{330,462},{470,452},{590,474},{720,456},{840,470},{960,440} };
-    Ridge(g, back, 15, RGB(128, 62, 62)); Ridge(g, mid, 12, RGB(74, 40, 50)); Ridge(g, front, 9, RGB(34, 25, 34));
-    Gradient(g, 420, FOOT_Y, C_BG, C_BG, 0, 235);
-    GdipDeleteGraphics(g); SelectObject(dc, old); DeleteDC(dc);
-}
+// The game's menu highlight: a boomerang lying under the chosen word, its other arm hanging down to the left. size = its width.
+static void Boomerang(HDC dc, int x, int cy, int size) { Picture(dc, A_RANG, x - size * 14 / 100, cy - size * 16 / 100, size, size); }
 
 static int Hot(int i) { return g_hover == i && g_it[i].on; }
 static int Find(int type, int arg, int sub) { for (int i = 0; i < g_ni; i++) if (g_it[i].type == type && g_it[i].arg == arg && g_it[i].sub == sub) return i; return -1; }
 static void Button(HDC dc, int i, const wchar_t* label, int primary) {
     Item* it = &g_it[i]; int x = it->r.left, y = it->r.top, w = it->r.right - x, h = it->r.bottom - y;
-    Box(dc, x, y, w, h, 8, primary ? (Hot(i) ? C_ACCENT2 : C_ACCENT) : (Hot(i) ? C_HOVER : C_CARD), 255);
-    Text(dc, label, g_fBold, primary ? C_ONACC : C_TEXT, x, y, w, h, LINE1 | DT_CENTER);
+    Box(dc, x, y, w, h, 10, primary ? (Hot(i) ? C_ACCENT2 : C_ACCENT) : (Hot(i) ? C_HOVER : C_CARD), 255);
+    Ring(dc, x, y, w, h, 10, C_GOLD, 1);
+    GameText(dc, label, 14, C_TEXT, x, y, w, h, 1, 1);
 }
 static void CostLabel(HDC dc, int lv, int on, int right, int y) {
     if (lv <= 0) return;
     wchar_t m[40]; swprintf(m, 40, L"%ls cost", kLvName[lv]); int w = TextW(dc, m, g_fSmall);
-    Dot(dc, right - w - 10, y + 22, 3, on ? LvColor(lv) : C_DIM, 255);
+    Dot(dc, right - w - 10, y + 22, 4, on ? LvColor(lv) : C_DIM, 255);
     Text(dc, m, g_fSmall, on ? C_MUTED : C_DIM, right - w - 1, y, w + 2, 44, LINE1);
 }
 static void Row(HDC dc, int row, const wchar_t* label, const wchar_t* help, int on, int helpW) {
     int y = RowY(row);
-    Box(dc, ROW_X, y + 44, ROW_R - ROW_X, 1, 0, C_LINE, 150);
+    Box(dc, ROW_X, y + 44, ROW_R - ROW_X, 1, 0, C_GOLD, 45);
     Text(dc, label, g_fBold, on ? C_TEXT : C_DIM, ROW_X, y + 3, helpW, 20, LINE1);
     Text(dc, help, g_fSmall, on ? C_MUTED : C_DIM, ROW_X, y + 23, helpW, 18, LINE1 | DT_END_ELLIPSIS);
 }
 static void Segments(HDC dc, int tg, const wchar_t* const* names, int n) {
     int i0 = Find(W_SEG, tg, 0); if (i0 < 0) return;
     RECT r = g_it[i0].r; int w = r.right - r.left, h = r.bottom - r.top, sel = SegValue(tg);
-    Box(dc, r.left - 3, r.top - 3, w * n + 6, h + 6, 10, C_CARD, 255);
+    Box(dc, r.left - 3, r.top - 3, w * n + 6, h + 6, 10, C_CARD, 255); Ring(dc, r.left - 3, r.top - 3, w * n + 6, h + 6, 10, C_GOLD, 1);
     for (int s = 0; s < n; s++) {
         int i = i0 + s, x = r.left + s * w;
         if (s == sel) Box(dc, x, r.top, w, h, 8, C_ACCENT, 255); else if (Hot(i)) Box(dc, x, r.top, w, h, 8, C_HOVER, 255);
@@ -440,19 +418,18 @@ static void Segments(HDC dc, int tg, const wchar_t* const* names, int n) {
 }
 static void DrawToggle(HDC dc, int i, int val) {
     RECT r = g_it[i].r;
-    Box(dc, r.left, r.top, 46, 24, 12, val ? (Hot(i) ? C_ACCENT2 : C_ACCENT) : (Hot(i) ? C_HOVER : C_LINE), 255);
-    Dot(dc, val ? r.left + 34 : r.left + 12, r.top + 12, 8, val ? C_ONACC : C_MUTED, 255);
+    Box(dc, r.left, r.top, 46, 24, 12, val ? (Hot(i) ? C_ACCENT2 : C_ACCENT) : (Hot(i) ? C_HOVER : C_CARD), 255);
+    Ring(dc, r.left, r.top, 46, 24, 12, val ? C_YELLOW : C_GOLD, 1);
+    Dot(dc, val ? r.left + 34 : r.left + 12, r.top + 12, 8, val ? C_YELLOW : C_MUTED, 255);
 }
 static void DrawSettings(HDC dc) {
-    Box(dc, 0, HDR_H, SIDE_W, FOOT_Y - HDR_H, 0, C_PANEL, 255);
+    int sel = Find(W_SIDE, g_page, 0); if (sel >= 0) Boomerang(dc, 14, (g_it[sel].r.top + g_it[sel].r.bottom) / 2, 196);
     for (int p = 0; p < PG_N; p++) {
         int i = Find(W_SIDE, p, 0); if (i < 0) continue;
-        RECT r = g_it[i].r; int sel = p == g_page;
-        if (sel || Hot(i)) Box(dc, r.left, r.top, r.right - r.left, 40, 8, sel ? C_CARD : C_HOVER, 255);
-        if (sel) Box(dc, r.left, r.top + 10, 4, 20, 2, C_ACCENT, 255);
-        Text(dc, kPageName[p], sel ? g_fBold : g_fText, sel ? C_TEXT : C_MUTED, r.left + 18, r.top, 150, 40, LINE1);
+        RECT r = g_it[i].r;
+        GameText(dc, kPageName[p], 17, p == g_page ? C_YELLOW : Hot(i) ? C_TEXT : C_ORANGE, r.left + 20, r.top, 180, 40, 0, 1);
     }
-    Text(dc, kPageName[g_page], g_fHead, C_TEXT, ROW_X, 68, 500, 36, LINE1);
+    GameText(dc, kPageName[g_page], 27, C_TEXT, ROW_X, 68, 500, 36, 0, 1);
     Text(dc, kPageSub[g_page], g_fText, C_MUTED, ROW_X, 104, ROW_R - ROW_X, 22, LINE1);
     if (g_page == PG_EFFECTS) for (int k = 0; k < 7; k++) {
         int tg = kEffects[k].tg, i = Find(W_TOGGLE, tg, 0);
@@ -477,9 +454,10 @@ static void DrawSettings(HDC dc) {
             RECT r = g_it[it].r; int cy = (r.top + r.bottom) / 2, x0 = r.left + 9, len = r.right - r.left - 18, kx = x0 + len * g_slPos[i] / 100;
             Row(dc, n + first, g_sl[i].label, g_sl[i].tip, live, r.left - ROW_X - (g_slLv[i] ? 100 : 12));
             CostLabel(dc, g_slLv[i], live, r.left - 14, RowY(n + first));
-            Box(dc, x0, cy - 3, len, 6, 3, C_LINE, 255);
-            if (kx > x0) Box(dc, x0, cy - 3, kx - x0, 6, 3, live ? C_ACCENT : C_DIM, 255);
-            Dot(dc, kx, cy, (Hot(it) || g_drag == it) && live ? 10 : 8, live ? C_TEXT : C_DIM, 255);
+            Box(dc, x0, cy - 4, len, 8, 4, C_HOVER, 255);
+            if (kx > x0) Box(dc, x0, cy - 4, kx - x0, 8, 4, live ? C_ACCENT : C_DIM, 255);
+            Dot(dc, kx, cy, (Hot(it) || g_drag == it) && live ? 11 : 9, live ? C_GOLD : C_DIM, 255);
+            Dot(dc, kx, cy, (Hot(it) || g_drag == it) && live ? 8 : 6, live ? C_YELLOW : C_DIM, 255);
             wchar_t v[32]; swprintf(v, 32, L"%.2f", SliderValue(i));
             Text(dc, v, g_fText, live ? C_TEXT : C_DIM, ROW_R - 46, r.top, 46, r.bottom - r.top, LINE1 | DT_RIGHT);
         }
@@ -492,71 +470,69 @@ static void DrawSettings(HDC dc) {
         for (int k = 0; k < 4; k++) { Row(dc, k + 1, kTools[k].label, kTools[k].help, 1, 540); if ((i = Find(W_BUTTON, k, 0)) >= 0) Button(dc, i, kTools[k].button, 0); }
     }
 }
+// Home, like the game's title screen: the title over the sky on the left, Ty on the right (both part of the background art).
 static void DrawHome(HDC dc) {
-    HDC m = CreateCompatibleDC(dc); HGDIOBJ old = SelectObject(m, g_hero);
-    BitBlt(dc, 0, S(HDR_H), S(WIN_W), S(FOOT_Y) - S(HDR_H), m, 0, S(HDR_H), SRCCOPY); SelectObject(m, old); DeleteDC(m);
-    Text(dc, L"TY THE TASMANIAN TIGER", g_fCaps, RGB(255, 190, 120), 48, 118, 600, 20, LINE1);
-    Text(dc, L"HD Renderer", g_fTitle, C_TEXT, 44, 140, 700, 70, LINE1);
-    Text(dc, L"Softer shadows, fog, sun beams and sharper detail.", g_fBig, RGB(214, 208, 220), 48, 214, 640, 28, LINE1);
-    Text(dc, L"Pick a graphics quality and press Play. In the game, F10 opens live settings.", g_fText, RGB(190, 184, 202), 48, 244, 640, 24, LINE1);
+    Picture(dc, A_RANG, 118, 58, 300, 300);
+    GameText(dc, L"TY", 118, C_ORANGE, 40, 112, 450, 150, 1, 2);
+    if (g_art[A_LOGO].img) Picture(dc, A_LOGO, 88, 240, 356, 356 * g_art[A_LOGO].h / g_art[A_LOGO].w);
+    else GameText(dc, L"the Tasmanian Tiger", 26, C_TEXT, 40, 250, 450, 40, 1, 1);
+    GameText(dc, L"HD Renderer", 36, C_YELLOW, 40, 366, 450, 50, 1, 2);
 }
 static void DrawFooter(HDC dc) {
-    Box(dc, 0, FOOT_Y, WIN_W, WIN_H - FOOT_Y, 0, C_HEADER, 255);
-    Box(dc, 0, FOOT_Y, WIN_W, 1, 0, C_LINE, 255);
-    Text(dc, L"GRAPHICS QUALITY", g_fCaps, C_MUTED, 32, FOOT_Y + 10, 220, 20, LINE1);
-    Dot(dc, 472 - TextW(dc, g_note, g_fSmall), FOOT_Y + 20, 4, g_overallLv == 0 ? C_GOOD : g_overallLv == 1 ? C_WARN : C_BAD, 255);
-    Text(dc, g_note, g_fSmall, C_TEXT, 184, FOOT_Y + 10, 296, 20, LINE1 | DT_RIGHT);
-    Box(dc, 29, FOOT_Y + 35, 438, 46, 10, C_CARD, 255);
+    wchar_t cost[80]; swprintf(cost, 80, L"%ls", g_note);
+    GameText(dc, L"Graphics quality", 15, C_TEXT, 32, FOOT_Y + 12, 200, 20, 0, 1);
+    Dot(dc, 470 - TextW(dc, cost, g_fSmall), FOOT_Y + 23, 4, g_overallLv == 0 ? C_GOOD : g_overallLv == 1 ? C_WARN : C_BAD, 255);
+    Text(dc, cost, g_fSmall, C_MUTED, 184, FOOT_Y + 13, 296, 20, LINE1 | DT_RIGHT);
+    { int i = Find(W_PRESET, g_presetSel, 0); if (i >= 0) Boomerang(dc, g_it[i].r.left + 4, (g_it[i].r.top + g_it[i].r.bottom) / 2, 128); }
     for (int p = 0; p < NPRESET; p++) {
         int i = Find(W_PRESET, p, 0); if (i < 0) continue;
-        RECT r = g_it[i].r; int sel = p == g_presetSel;
-        if (sel) Box(dc, r.left, r.top, 108, 40, 8, C_ACCENT, 255); else if (Hot(i)) Box(dc, r.left, r.top, 108, 40, 8, C_HOVER, 255);
-        Text(dc, kPresets[p], sel ? g_fBold : g_fText, sel ? C_ONACC : C_TEXT, r.left, r.top, 108, 40, LINE1 | DT_CENTER);
+        RECT r = g_it[i].r;
+        GameText(dc, kPresets[p], 17, p == g_presetSel ? C_YELLOW : Hot(i) ? C_TEXT : C_ORANGE, r.left, r.top, 108, 40, 1, 1);
     }
-    Text(dc, g_presetSel >= 0 ? kPresetNote[g_presetSel] : L"Custom settings. Pick a quality to start over.", g_fSmall, C_MUTED, 32, FOOT_Y + 88, 440, 20, LINE1);
-    if (g_status[0]) Text(dc, g_status, g_fSmall, C_MUTED, 490, FOOT_Y + 34, 192, 48, DT_WORDBREAK | DT_RIGHT);
+    Text(dc, g_presetSel >= 0 ? kPresetNote[g_presetSel] : L"Custom settings. Pick a quality to start over.", g_fSmall, C_MUTED, 32, FOOT_Y + 92, 440, 20, LINE1);
+    if (g_status[0]) Text(dc, g_status, g_fSmall, C_TEXT, 490, FOOT_Y + 36, 184, 48, DT_WORDBREAK | DT_RIGHT);
     int i = Find(W_PLAY, 0, 0);
-    if (i >= 0) { RECT r = g_it[i].r; Box(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, 10, Hot(i) ? C_ACCENT2 : C_ACCENT, 255); Text(dc, L"PLAY", g_fLogo, C_ONACC, r.left, r.top, r.right - r.left, r.bottom - r.top, LINE1 | DT_CENTER); }
+    if (i >= 0) { RECT r = g_it[i].r; int big = Hot(i) ? 6 : 0;
+        Picture(dc, A_RANG, r.left - 6 - big, r.top - 26 - big, 250 + 2 * big, 250 + 2 * big);
+        GameText(dc, L"Play", 42 + big / 2, Hot(i) ? C_TEXT : C_YELLOW, r.left + 14, r.top - 2, r.right - r.left, r.bottom - r.top, 1, 2); }
     i = Find(W_STOCK, 0, 0);
-    if (i >= 0) { RECT r = g_it[i].r; Text(dc, L"Play the original game", g_fSmall, Hot(i) ? C_TEXT : C_MUTED, r.left, r.top, r.right - r.left, r.bottom - r.top, LINE1 | DT_CENTER); }
+    if (i >= 0) { RECT r = g_it[i].r; GameText(dc, L"Play the original game", 14, Hot(i) ? C_TEXT : C_ORANGE, r.left, r.top, r.right - r.left, r.bottom - r.top, 1, 1); }
 }
 #define STEAM_LINE(o) swprintf(o, MAX_PATH + 64, L"\"%lsTYLauncher.exe\" --play %%command%%", g_dir)
 static void Paint(HDC dc) {
-    Layout();
     swprintf(g_note, 300, L"Performance cost: %ls", kTotName[g_overallLv]);
-    Box(dc, 0, 0, WIN_W, WIN_H, 0, C_BG, 255);
-    int dlg = g_dialog; if (dlg) { g_dialog = 0; Layout(); }   // the page under the dialog is drawn with its own items
+    int dlg = g_dialog; g_dialog = 0; Layout();   // the page under a dialog is drawn with its own items
+    HDC m = CreateCompatibleDC(dc); HGDIOBJ old = SelectObject(m, g_back[g_view]);
+    BitBlt(dc, 0, 0, S(WIN_W), S(WIN_H), m, 0, 0, SRCCOPY); SelectObject(m, old); DeleteDC(m);
+    DrawFooter(dc);   // first: the boomerang behind Play reaches up and must stay under the page
     if (g_view == 0) DrawHome(dc); else DrawSettings(dc);
     // header
-    Box(dc, 0, 0, WIN_W, HDR_H, 0, C_HEADER, 255); Box(dc, 0, HDR_H - 1, WIN_W, 1, 0, C_LINE, 255);
-    Box(dc, 28, 18, 6, 20, 3, C_ACCENT, 255);
-    Text(dc, L"TY", g_fLogo, C_ACCENT, 44, 0, 40, HDR_H, LINE1);
-    Text(dc, L"HD RENDERER", g_fLogo, C_TEXT, 44 + TextW(dc, L"TY ", g_fLogo), 0, 180, HDR_H, LINE1);
+    GameText(dc, L"TY", 24, C_ORANGE, 28, 0, 46, HDR_H, 0, 1);
+    GameText(dc, L"HD Renderer", 16, C_TEXT, 78, 1, 176, HDR_H, 0, 1);
     for (int v = 0; v < 2; v++) {
         int i = Find(W_NAV, v, 0); if (i < 0) continue;
         RECT r = g_it[i].r; int sel = v == g_view;
-        Text(dc, v ? L"Settings" : L"Home", g_fBig, sel || Hot(i) ? C_TEXT : C_MUTED, r.left, 0, r.right - r.left, HDR_H, LINE1 | DT_CENTER);
-        if (sel) Box(dc, r.left + 18, HDR_H - 3, r.right - r.left - 36, 3, 1, C_ACCENT, 255);
+        GameText(dc, v ? L"Settings" : L"Home", 19, sel ? C_YELLOW : Hot(i) ? C_TEXT : C_ORANGE, r.left, 0, r.right - r.left, HDR_H, 1, 1);
+        if (sel) Box(dc, r.left + 16, HDR_H - 12, r.right - r.left - 32, 3, 1, C_YELLOW, 255);
     }
-    Text(dc, TY_VERSION L"  \x00B7  build " TY_BUILD_ID, g_fSmall, C_DIM, WIN_W - 328, 0, 300, HDR_H, LINE1 | DT_RIGHT);
+    Text(dc, TY_VERSION L"  \x00B7  build " TY_BUILD_ID, g_fSmall, C_MUTED, WIN_W - 328, 0, 300, HDR_H, LINE1 | DT_RIGHT);
     if (g_clash[0]) {
         int y = ClashY(), x = g_view ? ROW_X : 32, w = ROW_R - x, i = Find(W_CLASH, 0, 0);
-        Box(dc, x, y, w, 44, 8, RGB(58, 44, 22), 255); Ring(dc, x, y, w, 44, 8, RGB(140, 104, 40), 1);
+        Box(dc, x, y, w, 44, 10, RGB(46, 22, 6), 240); Ring(dc, x, y, w, 44, 10, C_GOLD, 2);
         int two = TextW(dc, g_clash, g_fSmall) > w - 170;
-        Text(dc, g_clash, g_fSmall, RGB(255, 219, 150), x + 14, y + (two ? 6 : 0), w - 166, two ? 36 : 44, two ? DT_WORDBREAK : LINE1);
+        Text(dc, g_clash, g_fSmall, RGB(255, 225, 160), x + 14, y + (two ? 6 : 0), w - 166, two ? 36 : 44, two ? DT_WORDBREAK : LINE1);
         if (i >= 0) Button(dc, i, L"Turn them off", 1);
     }
-    DrawFooter(dc);
     if (dlg) {
         g_dialog = 1;
-        Box(dc, 0, 0, WIN_W, WIN_H, 0, RGB(0, 0, 0), 170);
+        Box(dc, 0, 0, WIN_W, WIN_H, 0, RGB(10, 4, 0), 180);
         Layout();
-        Box(dc, 180, 160, 600, 296, 14, C_PANEL, 255); Ring(dc, 180, 160, 600, 296, 14, C_LINE, 1);
-        Text(dc, L"Start from Steam", g_fHead, C_TEXT, 208, 178, 500, 36, LINE1);
+        Box(dc, 180, 160, 600, 296, 16, RGB(78, 40, 16), 255); Ring(dc, 180, 160, 600, 296, 16, C_GOLD, 3);
+        GameText(dc, L"Start from Steam", 26, C_TEXT, 208, 176, 500, 40, 0, 1);
         Text(dc, L"1.  In Steam, right-click TY the Tasmanian Tiger and choose Properties.\n2.  Paste the line below into Launch options. It is already copied.\n3.  Press Play in Steam. Delete the line to go back to the original game.", g_fText, C_TEXT, 208, 224, 550, 76, DT_WORDBREAK);
         wchar_t opt[MAX_PATH + 64]; STEAM_LINE(opt);
-        Box(dc, 208, 308, 544, 62, 8, C_BG, 255);
-        Text(dc, opt, g_fSmall, C_ACCENT2, 222, 316, 516, 48, DT_WORDBREAK | DT_EDITCONTROL);
+        Box(dc, 208, 308, 544, 62, 8, RGB(30, 14, 4), 255);
+        Text(dc, opt, g_fSmall, C_YELLOW, 222, 316, 516, 48, DT_WORDBREAK | DT_EDITCONTROL);
         Button(dc, Find(W_DLGCOPY, 0, 0), L"Copy again", 0); Button(dc, Find(W_DLGDONE, 0, 0), L"Done", 1);
     }
     int f = FocusIndex();
@@ -689,10 +665,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_CREATE: {
         g_hw = h; GameResolution();
-        g_fTitle = Font(54, FW_BOLD, L"Segoe UI"); g_fHead = Font(24, FW_SEMIBOLD, L"Segoe UI Semibold"); g_fLogo = Font(19, FW_BOLD, L"Segoe UI");
-        g_fBig = Font(16, FW_NORMAL, L"Segoe UI"); g_fBold = Font(14, FW_SEMIBOLD, L"Segoe UI Semibold"); g_fText = Font(14, FW_NORMAL, L"Segoe UI");
-        g_fSmall = Font(12, FW_NORMAL, L"Segoe UI"); g_fCaps = Font(12, FW_BOLD, L"Segoe UI");
-        HDC dc = GetDC(h); MakeHero(dc); ReleaseDC(h, dc);
+        g_fBold = Font(14, FW_SEMIBOLD, L"Segoe UI Semibold"); g_fText = Font(14, FW_NORMAL, L"Segoe UI");
+        g_fSmall = Font(12, FW_NORMAL, L"Segoe UI");
+        LoadArt(); LoadGameFont(); if (g_art[A_ROCK].px) Tint(&g_art[A_ROCK], 80, 58, 40);
+        HDC dc = GetDC(h); g_back[0] = MakeBack(dc, 0); g_back[1] = MakeBack(dc, 1); ReleaseDC(h, dc);
         HMODULE dwm = LoadLibraryW(L"dwmapi.dll");   // dark title bar on Windows 10 and 11
         if (dwm) { typedef HRESULT (WINAPI* Fn)(HWND, DWORD, const void*, DWORD); Fn set = (Fn)GetProcAddress(dwm, "DwmSetWindowAttribute"); BOOL on = TRUE; if (set) set(h, 20, &on, sizeof on); }
         LoadAll(); g_detail = GameDetailIsHigh(); UpdateStatus(NULL); Layout();
