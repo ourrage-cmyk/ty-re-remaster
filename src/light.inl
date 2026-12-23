@@ -21,6 +21,7 @@ static void LoadLightConfig() {
     LF("ShadowTintAmount", "1.0", g_ltTintAmt) LF("TintFromFog", "0.15", g_ltFogMix) LF("ShadowSaturation", "0.0", g_ltResat) LF("ShadeCool", "0.22", g_ltCool) LF("ShadowDepth", "0.12", g_ltDepth)
     LF("HemisphereAmount", "0.10", g_ltHemiAmt) LF("HemisphereStatic", "0.5", g_ltHemiStatic) LF("FoliageAmount", "0.10", g_ltFoliageAmt) LF("ShadowFill", "0.015", g_ltFill)
 #undef LF
+    g_ltWaterShade = GetPrivateProfileIntA("light", "WaterShade", 0, ini);   // 0 = water keeps the engine's own shadow colour (#82: the tint turned shaded water blue next to the lilies), 1 = tint it like the ground
     g_ltView = GetPrivateProfileIntA("debug", "ShadowView", 0, ini);   // restart-only: 1 = show the shadow term alone (white = lit, black = shadow)
     g_shPlane = GetPrivateProfileIntA("shadows", "PlaneBias", 1, ini);   // #103: receiver-plane bias on by default (set 0 to revert)
     GetPrivateProfileStringA("shadows", "PlaneClamp", "0.004", b, sizeof b, ini); g_shPlaneClamp = (float)atof(b);
@@ -48,14 +49,15 @@ static bool LightRewriteFS(std::string& s) {
     EnsureLtDecl(s);
     std::string h = "const vec3 TY_LUM = vec3(0.2126, 0.7152, 0.0722);\n";
     if (doTint) {
-        h += "vec3 TyShade(vec3 c, float sa, float lr) {\n"
-             "  sa = clamp(sa, 0.0, 1.0);\n"
+        h += "uniform float tyShadeOff;   // 1 = water draw ([light] WaterShade=0): plain engine shadow, no cool tint, extra depth or sky fill\n"
+             "vec3 TyShade(vec3 c, float sa, float lr) {\n"
+             "  sa = clamp(sa, 0.0, 1.0) * (1.0 - tyShadeOff);\n"
              "  c *= vec3(max(lr - sa * tyLt[5].w, 0.0)) * mix(vec3(1.0), tyLt[1].rgb, sa * tyLt[1].w);          // cool, sky-lit shade\n"
              "  float l = dot(c, TY_LUM);\n"
              "  c = max(mix(vec3(l), c, 1.0 + tyLt[3].w * sa), 0.0);                  // shade keeps (gains) saturation\n  return c + tyLt[5].rgb * sa;                                          // cool sky fill light (red surfaces get a violet-blue shade)\n"
              "}\n"
              "vec3 TyShadeFoliage(vec3 c, float sa, float lr) {\n"
-             "  sa = clamp(sa, 0.0, 1.0); float f = tyLt[4].x;\n"
+             "  sa = clamp(sa, 0.0, 1.0) * (1.0 - tyShadeOff); float f = tyLt[4].x;\n"
              "  c *= vec3(mix(lr, 1.0, 0.25 * f)) * mix(vec3(1.0), tyLt[1].rgb, sa * tyLt[1].w * 0.5);   // leaves transmit light: shade is lifted\n"
              "  float l = dot(c, TY_LUM);\n"
              "  c = mix(vec3(l), c, 1.0 + tyLt[3].w * sa);\n"
@@ -83,6 +85,7 @@ static bool LightRewriteFS(std::string& s) {
 static void LightOnLink(GLuint p) {
     GLint l = o_glGetUniformLocation(p, "tyLt");
     if (l >= 0) g_ltLoc[p] = l;
+    if (p < kTexProgs) { g_progShadeOffLoc[p] = o_glGetUniformLocation(p, "tyShadeOff"); g_progShadeOffLast[p] = -1.0f; }
 }
 // per-frame parameter block (same for all programs); smoothed sky colour follows the engine's fog colour
 static float g_ltBlock[8][4];

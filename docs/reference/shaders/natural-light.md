@@ -80,6 +80,7 @@ Code default (file:line) and shipped value from `src/default_tyrender.ini`. Full
 | `[light] Hemisphere` | 1 (`:19`) | "Hemisphere=1" | not set | Compile-time gate; amount live | Hemisphere term on or off |
 | `[light] Foliage` | 1 (`:19`) | "Foliage=1" | not set | Compile-time gate; amount live | Grass lift on or off |
 | `[light] SkipCharacters` | 1 (`:19`) | (none) | not set | Compile-time (inferred) | Characters keep engine shading |
+| `[light] WaterShade` | 0 | (none) | not set | Live via reload | 0 = water keeps the engine's own shadow colour, 1 = water gets the shadow tint too (#82) |
 | `[light] ShadowTintAmount` | 1.0 (`:21`) | 0.45 | not set | Live via reload (`tyLt[1].w`) | Strength of the shade colour |
 | `[light] TintFromFog` | 0.15 (`:21`) | 0.35 | not set | Live via reload (sky colour) | How much the fog colour sets the shade colour |
 | `[light] ShadowSaturation` | 0.0 (`:21`) | 0.25 | not set | Live via reload (`tyLt[3].w`) | Saturation gain in shadow |

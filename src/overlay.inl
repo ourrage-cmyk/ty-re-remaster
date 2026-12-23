@@ -27,7 +27,7 @@ static const OvItem g_ovItems[] = {
     {OV_HEAD,  "Fog"},
     {OV_ONOFF, "Volumetric fog",        "atmos", "Enable",       1, 0, 1, 1},
     {OV_FLOAT, "Fog strength",          "atmos", "Intensity",    2.5f, 0, 4, 0.1f},
-    {OV_FLOAT, "Extra fog looking down","atmos", "DownDensity",  3, 1, 20, 0.5f},
+    {OV_FLOAT, "Extra fog looking down","atmos", "DownDensity",  1, 1, 20, 0.5f},
     {OV_FLOAT, "Sun shafts",            "atmos", "ShaftContrast",0.5f, 0, 1, 0.05f},
     {OV_ONOFF, "Fog on fire and water", "fog",   "LateVolume",   1, 0, 1, 1},
     {OV_FLOAT, "Fog distance (game)",   "fog",   "Distance",     1, 0.25f, 4, 0.05f},

@@ -8,7 +8,8 @@ Checked in a small stand-in program that runs the real renderer in the cloud, no
 
 Fixed
 - **Fire, water, glow and leaf cards ignore the fog** (#4, #115, #82): the game draws them after the fog pass. They now take the same fog as what is behind them (`[fog] LateVolume=1`). The older boost keys could not work, because the game's own fog is zero before its start distance; they are now neutral and only used with `LateVolume=0`.
-- **Fog too heavy looking down**: density below the camera is capped (`[atmos] DownDensity=3.0`; it could reach 20 times).
+- **Fog too heavy looking down**: density below the camera is capped (`[atmos] DownDensity=1.0`: no denser than at camera height; it could reach 20 times). In the game, sand seen from above went from 217/134/83 to 210/111/51 at 1.0 instead of 3.0; without the mod it is 207/89/17.
+- **Shaded water turned blue** (#82): the cool shadow tint also acted on water, so it no longer fitted the lilies next to it. Water now keeps the game's own shadow colour (`[light] WaterShade=0`).
 - **Hard water edge from above** (#104, part of #5): `[atmos] WaterFog` thickened the fog a second time over water and over characters, with a hard edge. Default is now 0.
 - **Crash in the main menu, missing grass, very likely Ty drawn as shards**: the game listed the variables this mod adds to its shaders, did not know them and used them anyway, reading and writing outside its own data. They are now hidden from the game. On the PC: 4 crashes in 78 starts without the fix, none in 43 with it.
 - **Exploded characters, second cause**: when the game deletes a shader and the driver hands out its number again, the renderer applied the old shader's state to the new one, so a character could be drawn with a world shader. Reproduced and fixed in the stand-in. Logged as `[ids]`.
