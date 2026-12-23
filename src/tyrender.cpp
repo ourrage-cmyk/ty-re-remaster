@@ -107,7 +107,7 @@ static void RunAtmos(GLuint depthTex, int w, int h); static void LoadAtmosConfig
 static bool EmitBegin(); static void EmitEnd(); static void EmitQBegin(); static void EmitQEnd(); static void RunEmit(int w, int h); static void LoadEmitConfig();   // emit.inl (phase 2)
 static void OnNamedUniformMat(int id, const GLfloat* v, GLboolean t); static void OnNamedUniform4(int id, const GLfloat* v);
 static bool TessRewriteVS(GLuint shader, std::string& src); static void TessOnAttach(GLuint p, GLuint s); static void TessLink(GLuint p); static void LoadTessConfig();
-static void LoadLightConfig(); static void CharLightLog(); static bool WaterBedBegin(); static void WaterBedEnd(); static void WaterBedAtDepthCopy(); static bool LightRewriteFS(std::string& s); static void LightOnLink(GLuint p); static void LightApply(GLuint p); static void EnsureLtDecl(std::string& s); static bool DebugCamApply(float* m); static void PollDebugCam(); static void MotionPoll(); static void MotionFrame(HDC dc);
+static void LoadLightConfig(); static void CharLightLog(); static bool WaterBedBegin(); static void WaterBedEnd(); static bool LightRewriteFS(std::string& s); static void LightOnLink(GLuint p); static void LightApply(GLuint p); static void EnsureLtDecl(std::string& s); static bool DebugCamApply(float* m); static void PollDebugCam(); static void MotionPoll(); static void MotionFrame(HDC dc);
 static void LoadPbrConfig(); static bool PbrRewriteVS(std::string& s); static bool PbrRewriteFS(std::string& s); static void PbrOnLink(GLuint p); static void PbrApply(GLuint p); static void PbrUpdate();
 static void TexOnUpload(GLuint id, int lvl, GLenum ifmt, int w, int h, const void* px, int bytes); static void LoadTexTags(); static void TexReport(); static void TexDrawPrep(); static void SpillLogDraw(); static int g_progDiffUnit[8192];
 static bool DecalRewriteFS(std::string& s); static void TexOnLink(GLuint p); static bool EmitRewriteFS(std::string& s); static void EmitOnLink(GLuint p);
@@ -269,12 +269,12 @@ HOOK(void, glViewport, (GLint x, GLint y, GLsizei w, GLsizei h)) {
     CAP("glViewport %d %d %d %d", x, y, w, h); o_glViewport(x, y, w, h);
 }
 static void TexUseDraw(GLsizei n); static void TexUseShader(GLuint s, const std::string& src); static void TexUseReport();   // texuse.inl
-static bool g_alphaCov = false; static bool g_blendOn = false; static GLenum g_blendS = 1, g_blendD = 0;   // last glBlendFunc (#9 spill log: additive draws)
+static bool g_blendOn = false; static GLenum g_blendS = 1, g_blendD = 0;   // last glBlendFunc (#9 spill log: additive draws)
 static unsigned g_activeUnit; static GLuint g_bound2D[32];   // texture id bound to GL_TEXTURE_2D per unit (to name RT allocations)
 HOOK(void, glBindTexture, (GLenum t, GLuint tex)) { if (t == 0x0DE1 && g_activeUnit < 32) g_bound2D[g_activeUnit] = tex; CAP("glBindTexture %#x %u", t, tex); o_glBindTexture(t, tex); }
 HOOK(void, glClear, (GLbitfield m)) { CAP("glClear %#x", m); o_glClear(m); }
-static unsigned g_stencilEnables; HOOK(void, glEnable, (GLenum c)) { if (c == 0x0B90) g_stencilEnables++; if (c == 0x0BE2) g_blendOn = true; if (c == 0x809E /*SAMPLE_ALPHA_TO_COVERAGE*/) g_alphaCov = true; CAP("glEnable %#x", c); o_glEnable(c); }
-HOOK(void, glDisable, (GLenum c)) { if (c == 0x0BE2) g_blendOn = false; if (c == 0x809E) g_alphaCov = false; CAP("glDisable %#x", c); o_glDisable(c); }
+static unsigned g_stencilEnables; HOOK(void, glEnable, (GLenum c)) { if (c == 0x0B90) g_stencilEnables++; if (c == 0x0BE2) g_blendOn = true; CAP("glEnable %#x", c); o_glEnable(c); }
+HOOK(void, glDisable, (GLenum c)) { if (c == 0x0BE2) g_blendOn = false; CAP("glDisable %#x", c); o_glDisable(c); }
 HOOK(void, glBlendFunc, (GLenum s, GLenum d)) { CAP("glBlendFunc %#x %#x", s, d); g_blendS = s; g_blendD = d; o_glBlendFunc(s, d); }
 HOOK(void, glDepthMask, (GLboolean f)) { CAP("glDepthMask %d", f); o_glDepthMask(f); }
 HOOK(void, glColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) { CAP("glColorMask %d%d%d%d", r, g, b, a); o_glColorMask(r, g, b, a); }
@@ -302,7 +302,6 @@ HOOK(void, glCopyTexImage2D, (GLenum t, GLint lvl, GLenum ifmt, GLint x, GLint y
             g_sceneDepthFrame = g_frame; g_screenW = w; g_screenH = h; g_sceneDepthTex = g_bound2D[g_activeUnit];
             g_sceneModified = false;
             PbrUpdate();
-            WaterBedAtDepthCopy();
             GProf(1); RunAO(g_bound2D[g_activeUnit], w, h); GProf(2);
             GProf(3); if (!g_aoDebug) RunGI(g_bound2D[g_activeUnit], w, h); GProf(4);            // debug views are exclusive: nothing layered on top
             GProf(20); if (!g_aoDebug && !g_giDebug) RunEmit(w, h); GProf(21);   // emit pass timer (emit.inl), reported as [gpusub] emit
@@ -622,7 +621,7 @@ static void ForgetProgram(GLuint p) {
     uint64_t lo = (uint64_t)p << 32, hi = ((uint64_t)p + 1) << 32;
     g_vpLocs.erase(g_vpLocs.lower_bound(lo), g_vpLocs.lower_bound(hi));
     for (auto it = g_namedLocs.begin(); it != g_namedLocs.end(); ) if (it->first >= lo && it->first < hi) it = g_namedLocs.erase(it); else ++it;
-    if (p < 8192) { g_progFogLoc1[p] = 0; g_progDiffUnit[p] = 0; g_progKind[p] = 0; g_progTyTexLoc[p] = g_progTyWaterLoc[p] = g_progTyDecalLoc[p] = g_progTyEmitLoc[p] = g_progShadeOffLoc[p] = g_progBedLoc[p] = g_progShadeTagLoc[p] = -1; g_lateLoc1[p] = 0; }
+    if (p < 8192) { g_progFogLoc1[p] = 0; g_progDiffUnit[p] = 0; g_progKind[p] = 0; g_progTyTexLoc[p] = g_progTyWaterLoc[p] = g_progTyDecalLoc[p] = g_progTyEmitLoc[p] = g_progShadeOffLoc[p] = g_progBedLoc[p] = -1; g_lateLoc1[p] = 0; }
     if (n && g_idReuse++ < 20) logf("[ids] program id %u reused: dropped the state of its previous owner", p);
 }
 static bool TessRewriteVS(GLuint shader, std::string& src) {

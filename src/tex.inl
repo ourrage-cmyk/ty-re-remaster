@@ -22,7 +22,7 @@ static int g_spillLog = 0; static std::unordered_map<GLuint, unsigned> g_spillCn
 static int g_decalClamp = 0; static float g_decalMax = 0.9f; static std::vector<std::string> g_decalNames;
 static std::vector<std::string> g_noLightNames;
 static std::vector<std::string> g_waterNames;   // [fog] WaterNames: lowercase substrings that also count as water (TF_WATER)
-static GLint g_progShadeOffLoc[kTexProgs]; static float g_progShadeOffLast[kTexProgs]; static GLint g_progBedLoc[kTexProgs], g_progShadeTagLoc[kTexProgs]; static float g_progShadeTagLast[kTexProgs]; static const int kBedUnit = 14; static int g_ltWaterShade = 0;   // [light] WaterShade
+static GLint g_progShadeOffLoc[kTexProgs]; static float g_progShadeOffLast[kTexProgs]; static GLint g_progBedLoc[kTexProgs]; static const int kBedUnit = 14, kBedZUnit = 13; static int g_ltWaterShade = 0;   // [light] WaterShade
 static GLint g_progTyDecalLoc[kTexProgs]; static float g_progTyDecalLast[kTexProgs];
 static std::mutex g_texMu; static std::unordered_map<GLuint, std::string> g_texInfo;   // debug: id -> "name WxH"
 static unsigned g_texUploads, g_texNamed, g_texTagged, g_texReads;
@@ -72,7 +72,7 @@ static void LoadTexTags() {
     g_texUseLog = g_texEnable && GetPrivateProfileIntA("tex", "UseLog", 0, ini);
     g_spillLog = g_texEnable && GetPrivateProfileIntA("spill", "LogEmitters", 0, ini);   // #9 step 1: log additive draws per texture (every 600 frames)
     g_texSkinTags = g_texEnable && GetPrivateProfileIntA("tex", "SkinnedByTag", 1, ini);   // skinned shaders get the detail code too; tags switch it per draw
-    for (unsigned i = 0; i < kTexProgs; i++) g_progTyTexLoc[i] = g_progTyWaterLoc[i] = g_progTyDecalLoc[i] = g_progShadeOffLoc[i] = g_progBedLoc[i] = g_progShadeTagLoc[i] = -1;
+    for (unsigned i = 0; i < kTexProgs; i++) g_progTyTexLoc[i] = g_progTyWaterLoc[i] = g_progTyDecalLoc[i] = g_progShadeOffLoc[i] = g_progBedLoc[i] = -1;
     g_decalClamp = GetPrivateProfileIntA("decal", "Clamp", 1, ini);   // #8: footprint glow capped by default
     char dv[32]; GetPrivateProfileStringA("decal", "Max", "0.9", dv, sizeof dv, ini); g_decalMax = (float)atof(dv);
     char dn[512]; GetPrivateProfileStringA("decal", "Names", "ty_footprint.dds,ty_footprint2.dds", dn, sizeof dn, ini);
@@ -235,14 +235,6 @@ static void TexSetDecal(GLuint p, GLuint tex) {
     pu1(p, loc, v); g_progTyDecalLast[p] = v;
 }
 // Water draws keep the engine's plain shadow (light.inl, TyShade). Named water only: other see-through surfaces (leaf cards, glass) keep the cool shade.
-static void TexSetShadeTag(GLuint p) {   // opaque scene draws only: blending or alpha-to-coverage would use the alpha we write
-    GLint loc = g_progShadeTagLoc[p]; if (loc < 0) return;
-    float v = !g_ltWaterShade && g_curFBO == 0 && !g_blendOn && !g_alphaCov && !g_abOff ? 1.0f : 0.0f;
-    if (g_progShadeTagLast[p] == v) return;
-    typedef void(WINAPI* pu1_t)(GLuint, GLint, GLfloat); static pu1_t pu1 = (pu1_t)o_wglGetProcAddress("glProgramUniform1f");
-    if (!pu1) return;
-    pu1(p, loc, v); g_progShadeTagLast[p] = v;
-}
 static void TexSetShadeOff(GLuint p, GLuint tex) {
     GLint loc = g_progShadeOffLoc[p]; if (loc < 0) return;
     float v = !g_ltWaterShade && (TexFlags(tex) & TF_WATER) && MatPolicy(tex).waterTag ? 1.0f : 0.0f;
@@ -255,7 +247,7 @@ static void TexDrawPrep() {
     GLuint p = g_curProg; if (p >= kTexProgs) return;
     GLuint tex = g_bound2D[g_progDiffUnit[p] & 31];
     if (g_decalClamp) TexSetDecal(p, tex);   // before the tyTex early-out: decal programs may have no PBR header
-    TexSetShadeTag(p); TexSetShadeOff(p, tex);   // also before it: shadow-only programs have no PBR header
+    TexSetShadeOff(p, tex);   // also before it: shadow-only programs have no PBR header
     GLint loc = g_progTyTexLoc[p]; if (loc < 0) return;
     if (!g_progKind[p]) g_progKind[p] = g_skinProgs.count(p) ? 1 : 2;
     uint8_t cls = MatClass(tex); const MatRow& row = kMatPolicy[cls]; float v;
