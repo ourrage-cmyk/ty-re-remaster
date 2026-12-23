@@ -2,6 +2,12 @@
 
 Builds are identified by the git commit in the launcher title bar. "Untested" means not yet played by the owner.
 
+## Unreleased
+
+Seen under Wine only, not yet on Windows.
+- **Controller in the launcher**: Start now plays, any of the four controller slots works, LB/RB land on the page's first control, the header shows the buttons while a controller is in use, and pressing Play twice no longer starts a second game. Tried with a simulated controller, not a real one.
+- "Start from Steam" now says how to get the launcher window from Steam (leave out `--play`), for changing settings in Big Picture.
+
 ## v1.0.1
 
 From installing v1.0.0 on a clean copy of the game.

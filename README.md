@@ -197,7 +197,7 @@ Files it replaces are backed up in `tyrender\backup`. Your existing `tyrender.in
 3. Run `TYLauncher.exe`, pick a preset (Medium is the recommended one) and press **Play**.
    The first start installs the renderer files next to it. The first Play creates `TY_tyrender.exe`, a copy of `TY.exe` that loads `tyrender.dll`. `TY.exe` itself is never changed.
 4. Keep the launcher open to move the sliders. Most of them apply live.
-5. Optional: **Steam setup** copies a launch option. Paste it into Steam > TY the Tasmanian Tiger > Properties > General > Launch options, and Steam's Play button will start the mod.
+5. Optional: **Steam setup** copies a launch option. Paste it into Steam > TY the Tasmanian Tiger > Properties > General > Launch options, and Steam's Play button will start the mod. Leave out `--play` if you want the launcher window to open first. The launcher works with a controller.
 
 The launcher is a single file. The renderer DLL and default settings are built into it. The title bar shows the version and build id.
 

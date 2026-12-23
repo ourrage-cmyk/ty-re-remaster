@@ -508,6 +508,7 @@ static void DrawFooter(HDC dc) {
     if (i >= 0) { RECT r = g_it[i].r; GameText(dc, L"Play the original game", 14, Hot(i) ? C_TEXT : C_ORANGE, r.left, r.top, r.right - r.left, r.bottom - r.top, 1, 1); }
 }
 #define STEAM_LINE(o) swprintf(o, MAX_PATH + 64, L"\"%lsTYLauncher.exe\" --play %%command%%", g_dir)
+static int g_gpUsed;   // the last input was from a pad, so the header shows its buttons
 static void Paint(HDC dc) {
     swprintf(g_note, 300, L"Performance cost: %ls", kTotName[g_overallLv]);
     int dlg = g_dialog; g_dialog = 0; Layout();   // the page under a dialog is drawn with its own items
@@ -524,7 +525,7 @@ static void Paint(HDC dc) {
         GameText(dc, v ? L"Settings" : L"Home", 19, sel ? C_YELLOW : Hot(i) ? C_TEXT : C_ORANGE, r.left, 0, r.right - r.left, HDR_H, 1, 1);
         if (sel) Box(dc, r.left + 16, HDR_H - 12, r.right - r.left - 32, 3, 1, C_YELLOW, 255);
     }
-    Text(dc, TY_VERSION L"  \x00B7  build " TY_BUILD_ID, g_fSmall, C_MUTED, WIN_W - 328, 0, 300, HDR_H, LINE1 | DT_RIGHT);
+    Text(dc, g_gpUsed ? L"A Select   \x00B7   B Back   \x00B7   LB / RB Pages   \x00B7   Start Play" : TY_VERSION L"  \x00B7  build " TY_BUILD_ID, g_fSmall, C_MUTED, WIN_W - 448, 0, 420, HDR_H, LINE1 | DT_RIGHT);
     if (g_clash[0]) {
         int y = ClashY(), x = g_view ? ROW_X : 32, w = ROW_R - x, i = Find(W_CLASH, 0, 0);
         Box(dc, x, y, w, 44, 10, RGB(46, 22, 6), 240); Ring(dc, x, y, w, 44, 10, C_GOLD, 2);
@@ -538,7 +539,7 @@ static void Paint(HDC dc) {
         Layout();
         Box(dc, 180, 160, 600, 296, 16, RGB(78, 40, 16), 255); Ring(dc, 180, 160, 600, 296, 16, C_GOLD, 3);
         GameText(dc, L"Start from Steam", 26, C_TEXT, 208, 176, 500, 40, 0, 1);
-        Text(dc, L"1.  In Steam, right-click TY the Tasmanian Tiger and choose Properties.\n2.  Paste the line below into Launch options. It is already copied.\n3.  Press Play in Steam. Delete the line to go back to the original game.", g_fText, C_TEXT, 208, 224, 550, 76, DT_WORDBREAK);
+        Text(dc, L"1.  In Steam, right-click TY the Tasmanian Tiger and choose Properties.\n2.  Paste the line below into Launch options. It is already copied.\n3.  Press Play in Steam. To see this window first (to change settings with a controller in Big Picture), leave out --play.", g_fText, C_TEXT, 208, 224, 550, 76, DT_WORDBREAK);
         wchar_t opt[MAX_PATH + 64]; STEAM_LINE(opt);
         Box(dc, 208, 308, 544, 62, 8, RGB(30, 14, 4), 255);
         Text(dc, opt, g_fSmall, C_YELLOW, 222, 316, 516, 48, DT_WORDBREAK | DT_EDITCONTROL);
@@ -564,14 +565,20 @@ static void SliderMoved(int s) { SliderToIni(s); RefreshCosts(); if (GameRunning
 static void SliderStep(int s, int d) { int p = g_slPos[s] + d; p = p < 0 ? 0 : p > 100 ? 100 : p; if (p != g_slPos[s]) { g_slPos[s] = p; SliderMoved(s); } }
 static void SetView(int view, int page) { g_view = view; g_page = page; g_hover = -1; Layout(); Redraw(); }
 static void CloseDialog(void) { g_dialog = 0; g_hover = -1; g_focus.type = W_BUTTON; g_focus.arg = BT_STEAM; g_focus.sub = 0; Layout(); Redraw(); }
+static void PlayGame(int inject) {   // Play and Play original: one game at a time, however fast the button is pressed
+    static DWORD last;
+    if (GameRunning() || (last && GetTickCount() - last < 8000)) { UpdateStatus(L"The game is already running."); return; }
+    SaveAll(); if (inject) EnsurePatched(); StartGame(inject); last = GetTickCount();
+    if (inject) UpdateStatus(L"Started. Changes here apply live.");
+}
 static void Activate(int i) {
     Item it = g_it[i]; if (!it.on) return;
     switch (it.type) {
     case W_NAV: SetView(it.arg, g_page); return;
     case W_SIDE: SetView(1, it.arg); return;
     case W_PRESET: ApplyPreset(it.arg); break;
-    case W_PLAY: { SaveAll(); EnsurePatched(); StartGame(1); UpdateStatus(L"Started. Changes here apply live."); break; }
-    case W_STOCK: SaveAll(); StartGame(0); break;
+    case W_PLAY: PlayGame(1); break;
+    case W_STOCK: PlayGame(0); break;
     case W_CLASH: { int ok = GameClashFix(); UpdateStatus(ok ? L"Turned off. It applies the next time the game starts." : L"Could not change the game's settings.ini."); break; }
     case W_TOGGLE: {
         int* v = TgValue(it.arg); *v = !*v;
@@ -623,7 +630,10 @@ static void Step(int d) {   // Tab / Shift+Tab
 static void NextPage(int d) {   // LB/RB, Ctrl+Tab, PageUp/PageDown
     if (g_dialog) return;
     if (!g_view) { SetView(1, g_page); } else SetView(1, (g_page + d + PG_N) % PG_N);
-    g_focus.type = W_SIDE; g_focus.arg = g_page; g_focus.sub = 0; Redraw();
+    g_focus.type = W_SIDE; g_focus.arg = g_page; g_focus.sub = 0; g_focusVis = 1;
+    for (int i = 0; i < g_ni; i++) { int t = g_it[i].type;   // start on the page's first control, ready to change it
+        if (g_it[i].on && (t == W_TOGGLE || t == W_SEG || t == W_SLIDER || t == W_BUTTON)) { g_focus = g_it[i]; break; } }
+    Redraw();
 }
 static void Back(void) {
     if (g_dialog) CloseDialog();
@@ -634,19 +644,27 @@ static void Accept(void) { int f = CurrentFocus(); if (f >= 0) Activate(f); }
 typedef struct { WORD wButtons; BYTE bLeftTrigger, bRightTrigger; SHORT sThumbLX, sThumbLY, sThumbRX, sThumbRY; } GpPad;
 typedef struct { DWORD dwPacketNumber; GpPad Gamepad; } GpState;
 typedef DWORD (WINAPI* GpGetStateFn)(DWORD, GpState*);
-static GpGetStateFn g_gpGet; static int g_gpTried, g_gpDirOn[DIR_N], g_gpRep[DIR_N]; static WORD g_gpLast;
+static GpGetStateFn g_gpGet;
+static int g_gpTried, g_gpDirOn[DIR_N], g_gpRep[DIR_N]; static WORD g_gpLast;
 // Called every 30 ms by the timer. Pad input is ignored while another window (the game) is in front.
 static void GamepadTick(void) {
     if (!g_gpTried) { HMODULE x; g_gpTried = 1; x = LoadLibraryW(L"xinput1_4.dll"); if (!x) x = LoadLibraryW(L"xinput1_3.dll");
         if (x) g_gpGet = (GpGetStateFn)GetProcAddress(x, "XInputGetState"); }
-    GpState st;
-    if (!g_gpGet || g_gpGet(0, &st) != ERROR_SUCCESS || GetForegroundWindow() != g_hw) { g_gpLast = 0; memset(g_gpDirOn, 0, sizeof g_gpDirOn); return; }
+    GpState st, one; int pads = 0; memset(&st, 0, sizeof st);
+    for (DWORD k = 0; g_gpGet && k < 4; k++) {   // any of the four pads: a controller is not always the first one
+        if (g_gpGet(k, &one) != ERROR_SUCCESS) continue;
+        pads++; st.Gamepad.wButtons |= one.Gamepad.wButtons;
+        if (abs(one.Gamepad.sThumbLX) > abs(st.Gamepad.sThumbLX)) st.Gamepad.sThumbLX = one.Gamepad.sThumbLX;
+        if (abs(one.Gamepad.sThumbLY) > abs(st.Gamepad.sThumbLY)) st.Gamepad.sThumbLY = one.Gamepad.sThumbLY;
+    }
+    if (!pads || GetForegroundWindow() != g_hw) { g_gpLast = 0; memset(g_gpDirOn, 0, sizeof g_gpDirOn); return; }
     WORD b = st.Gamepad.wButtons, fresh = b & ~g_gpLast; g_gpLast = b;
     int on[DIR_N];
     on[DIR_UP] = (b & 0x0001) || st.Gamepad.sThumbLY > 12000;
     on[DIR_DOWN] = (b & 0x0002) || st.Gamepad.sThumbLY < -12000;
     on[DIR_LEFT] = (b & 0x0004) || st.Gamepad.sThumbLX < -12000;
     on[DIR_RIGHT] = (b & 0x0008) || st.Gamepad.sThumbLX > 12000;
+    if (!g_gpUsed && (fresh || on[DIR_UP] || on[DIR_DOWN] || on[DIR_LEFT] || on[DIR_RIGHT])) { g_gpUsed = 1; Redraw(); }
     for (int d = 0; d < DIR_N; d++) {   // a held direction repeats: first after about 0.4 s, then about 8 times a second
         if (!on[d]) { g_gpDirOn[d] = 0; continue; }
         if (!g_gpDirOn[d]) { g_gpDirOn[d] = 1; g_gpRep[d] = 14; Move(d); }
@@ -654,6 +672,7 @@ static void GamepadTick(void) {
     }
     if (fresh & 0x1000) Accept();          // A
     if (fresh & 0x2000) Back();            // B
+    if ((fresh & 0x0010) && !g_dialog) PlayGame(1);   // Start = Play
     if (fresh & 0x0100) NextPage(-1);      // LB
     if (fresh & 0x0200) NextPage(1);       // RB
 }
@@ -670,6 +689,7 @@ static void DragSlider(int i, LPARAM lp) {
     if (pos != g_slPos[g_it[i].arg]) { g_slPos[g_it[i].arg] = pos; SliderMoved(g_it[i].arg); }
 }
 static HFONT Font(int size, int weight, const wchar_t* face) { return CreateFontW(-S(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face); }
+static LPARAM g_lastMouse;
 static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_CREATE: {
@@ -695,6 +715,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_TIMER: if (wp == 3) GamepadTick(); else UpdateStatus(NULL); return 0;
     case WM_MOUSEMOVE: {
+        if (g_gpUsed && lp != g_lastMouse) { g_gpUsed = 0; Redraw(); }
+        g_lastMouse = lp;
         if (!g_tracking) { TRACKMOUSEEVENT t = { sizeof t, TME_LEAVE, h, 0 }; TrackMouseEvent(&t); g_tracking = 1; }
         if (g_drag >= 0) { Layout(); DragSlider(g_drag, lp); return 0; }
         int i = HitItem(lp); if (i != g_hover) { g_hover = i; Redraw(); }

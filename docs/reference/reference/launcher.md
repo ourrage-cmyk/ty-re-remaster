@@ -141,7 +141,7 @@ Notes on the table:
 
 ## Known issues
 
-- Gamepad support is untested (`CHANGELOG.md:27`). Steam Big Picture and Steam Deck behaviour is not verified (NI-L3).
+- Gamepad (XInput, any of four slots): D-pad or left stick moves, left/right changes a slider, A selects, B goes back, LB/RB change page, Start plays. Tried with a simulated XInput under Wine, not with a real controller. Steam Big Picture and Steam Deck behaviour is not verified (NI-L3). A PlayStation pad outside Steam is not an XInput device and is not seen.
 - The launcher redesign is tracked as #111 and #112 (`CHANGELOG.md:27`). The clash guard is #13 (`src/launcher_ui.inc:102`).
 - The cost numbers in the code comments disagree with each other and with the measured table (see Cost).
 - The F10 in-game overlay is a separate feature. Its issues (#12, #54, #59, #63, #79, #102) are covered on the [overlay page](../how-it-works/09-overlay-input-and-hotkeys.md).
