@@ -24,7 +24,7 @@ static wchar_t g_tyr[MAX_PATH];        // <game>\tyrender  (mod work folder: man
 static wchar_t g_log[MAX_PATH];        // log file (install.log in the game folder, or the dry-run log next to the exe)
 static wchar_t g_self[MAX_PATH];       // this program's own folder
 static int g_dry, g_quiet, g_elevated;
-static const wchar_t* g_version = L"v1.0.2";
+static const wchar_t* g_version = L"v1.0.3";
 
 static void Join(wchar_t* out, const wchar_t* dir, const wchar_t* name) { swprintf(out, MAX_PATH, L"%ls%ls", dir, name); }
 static void JoinDir(wchar_t* out, const wchar_t* dir, const wchar_t* name) { swprintf(out, MAX_PATH, L"%ls%ls\\", dir, name); }
