@@ -1,6 +1,7 @@
 // ------------------------------------------------------------ game art (included by launcher_ui.inc)
-// The launcher is themed after the game's own menus. It reads the art from the player's installed game (PC_External\fe_*.dds
-// next to the exe); nothing from the game is stored in this repository or in the exe. A missing file only leaves that piece out.
+// The launcher is themed after the game's own menus. It reads the art from the player's installed game, as the game itself does:
+// a loose file in PC_External (a texture pack) if there is one, else the same texture in Data_PC.rkv. Nothing from the game is
+// stored in this repository or in the exe. A missing texture only leaves that piece out.
 int WINAPI GdipCreateBitmapFromScan0(int, int, int, int, BYTE*, void**);
 int WINAPI GdipDrawImageRectRectI(void*, void*, int, int, int, int, int, int, int, int, int, void*, void*, void*);
 int WINAPI GdipSetInterpolationMode(void*, int);
@@ -32,21 +33,32 @@ static void Dxt(const BYTE* src, DWORD* out, int w, int h, int dxt5) {
     }
 }
 static void ArtWrap(Art* a) { GdipCreateBitmapFromScan0(a->w, a->h, a->w * 4, 0x26200A /*32bppARGB*/, (BYTE*)a->px, &a->img); }
-// Loads the first mip level of a DXT1/DXT5 .dds that is no wider than maxW.
+static BYTE* RkvLoad(FILE* f, const char* name, int* len);   // launcher_font.inc
+// Decodes the first mip level of a DXT1/DXT5 .dds (in memory) that is no wider than maxW.
+static int ParseDds(Art* a, const BYTE* d, int len, int maxW) {
+    if (len < 128 || memcmp(d, "DDS ", 4) || (memcmp(d + 84, "DXT1", 4) && memcmp(d + 84, "DXT5", 4))) return 0;
+    int h = *(const int*)(d + 12), w = *(const int*)(d + 16), mips = *(const int*)(d + 28), dxt5 = d[87] == '5', bs = dxt5 ? 16 : 8; size_t at = 128;
+    if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return 0;
+    for (int m = 1; m < mips && w > maxW; m++) { at += (size_t)((w + 3) / 4) * ((h + 3) / 4) * bs; w = w > 1 ? w / 2 : 1; h = h > 1 ? h / 2 : 1; }
+    size_t n = (size_t)((w + 3) / 4) * ((h + 3) / 4) * bs; if (at + n > (size_t)len) return 0;
+    a->px = (DWORD*)malloc((size_t)w * h * 4); if (!a->px) return 0;
+    a->w = w; a->h = h; Dxt(d + at, a->px, w, h, dxt5);
+    return 1;
+}
 static int LoadDds(Art* a, const wchar_t* name, int maxW) {
     wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%lsPC_External\\%ls.dds", g_dir, name);
-    FILE* f = _wfopen(p, L"rb"); if (!f) return 0;
-    BYTE hd[128]; BYTE* data = NULL; int ok = 0;
-    if (fread(hd, 1, 128, f) == 128 && !memcmp(hd, "DDS ", 4) && (!memcmp(hd + 84, "DXT1", 4) || !memcmp(hd + 84, "DXT5", 4))) {
-        int h = *(int*)(hd + 12), w = *(int*)(hd + 16), mips = *(int*)(hd + 28), dxt5 = hd[87] == '5', bs = dxt5 ? 16 : 8; long at = 128;
-        for (int m = 1; m < mips && w > maxW; m++) { at += (long)((w + 3) / 4) * ((h + 3) / 4) * bs; w = w > 1 ? w / 2 : 1; h = h > 1 ? h / 2 : 1; }
-        if (w > 0 && h > 0 && w <= 8192 && h <= 8192) {
-            size_t n = (size_t)((w + 3) / 4) * ((h + 3) / 4) * bs;
-            data = (BYTE*)malloc(n); a->px = (DWORD*)malloc((size_t)w * h * 4);
-            if (data && a->px && !fseek(f, at, SEEK_SET) && fread(data, 1, n, f) == n) { a->w = w; a->h = h; Dxt(data, a->px, w, h, dxt5); ok = 1; }
-        }
+    FILE* f = _wfopen(p, L"rb"); int ok = 0, len = 0; BYTE* d = NULL;
+    if (f) {
+        long size = !fseek(f, 0, SEEK_END) ? ftell(f) : 0;
+        if (size >= 128 && size <= 96 << 20 && !fseek(f, 0, SEEK_SET) && (d = (BYTE*)malloc(size)) != NULL && fread(d, 1, size, f) == (size_t)size) ok = ParseDds(a, d, (int)size, maxW);
+        free(d); fclose(f);
+        if (ok) return 1;
     }
-    free(data); fclose(f); if (!ok) { free(a->px); a->px = NULL; }
+    swprintf(p, MAX_PATH, L"%lsData_PC.rkv", g_dir); f = _wfopen(p, L"rb"); if (!f) return 0;
+    char entry[64]; snprintf(entry, sizeof entry, "%ls.dds", name);
+    d = RkvLoad(f, entry, &len); fclose(f);
+    if (d) ok = ParseDds(a, d, len, maxW);
+    free(d);
     return ok;
 }
 static void Tint(Art* a, int r, int g, int b) {   // multiply, in percent
@@ -132,6 +144,24 @@ static void Paw(void* g, int cx, int cy, int r) {
     for (int i = 0; i < 4; i++) { int tx = cx + toe[i][0] * r / 100, ty = cy + toe[i][1] * r / 100; p = RoundPath(S(tx - r / 4), S(ty - r / 3), S(r / 2), S(r * 2 / 3), S(r)); GdipDrawPath(g, pen, p); GdipDeletePath(p); }
     GdipDeletePen(pen);
 }
+static void Shade(void* g, int y, int h, COLORREF top, COLORREF bottom) {   // vertical gradient across the window
+    POINT a = { 0, S(y) - 1 }, b = { 0, S(y + h) + 1 }; void* br;
+    GdipCreateLineBrushI(&a, &b, Argb(top, 255), Argb(bottom, 255), 0, &br);
+    GdipFillRectangleI(g, br, 0, S(y), S(WIN_W), S(y + h) - S(y)); GdipDeleteBrush(br);
+}
+static void Hills(void* g, int base, int amp, int phase, COLORREF c) {
+    static const signed char rise[] = { 20, 45, 62, 50, 30, 38, 70, 100, 92, 58, 34, 22, 40, 66, 48, 25 };
+    POINT p[27]; void* br;
+    for (int i = 0; i < 25; i++) { p[i].x = S(i * 40); p[i].y = S(base - rise[(i + phase) % 16] * amp / 100); }
+    p[25].x = S(960); p[25].y = S(FOOT_Y); p[26].x = 0; p[26].y = S(FOOT_Y);
+    GdipCreateSolidFill(Argb(c, 255), &br); GdipFillPolygonI(g, br, p, 27, 0); GdipDeleteBrush(br);
+}
+static void Scenery(void* g) {
+    Shade(g, HDR_H, 330, RGB(38, 100, 176), RGB(255, 190, 110));
+    Hills(g, 390, 140, 0, RGB(156, 90, 84));
+    Hills(g, 440, 110, 7, RGB(118, 58, 44));
+    Shade(g, 440, FOOT_Y - 440, RGB(150, 78, 30), RGB(96, 46, 18));
+}
 static HBITMAP MakeBack(HDC screen, int view) {
     HDC dc = CreateCompatibleDC(screen); HBITMAP bm = CreateCompatibleBitmap(screen, S(WIN_W), S(WIN_H)); HGDIOBJ old = SelectObject(dc, bm);
     void* g = Canvas(dc);
@@ -141,7 +171,7 @@ static HBITMAP MakeBack(HDC screen, int view) {
         if (g_art[A_SCENE].img) {   // the sky and hills of the loading screen, without its character: its left half, mirrored
             Sprite(g, A_SCENE, -10, HDR_H - 6, 690, 456, 0, 30, 537, 925, 0);
             Sprite(g, A_SCENE, 679, HDR_H - 6, 690, 456, 0, 30, 537, 925, 1);
-        } else { Fill(g, 0, HDR_H, WIN_W, 250, RGB(84, 150, 214), 255); Fill(g, 0, HDR_H + 250, WIN_W, FOOT_Y - HDR_H - 250, RGB(96, 70, 62), 255); }
+        } else Scenery(g);
         Sprite(g, A_ART2, 420, 420, 80, 80, 0, 0, 1000, 1000, 0);
         Sprite(g, A_ART1, 16, 414, 84, 84, 0, 0, 1000, 1000, 0);
         Sprite(g, A_TY, 556, 66, 440, 440, 0, 0, 1000, 1000, 0);

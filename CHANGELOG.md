@@ -2,6 +2,11 @@
 
 Builds are identified by the git commit in the launcher title bar. "Untested" means not yet played by the owner.
 
+## Unreleased
+
+Seen under Wine only, not yet on Windows.
+- **Launcher had no artwork on a normal install** (flat blue and brown, no Ty, no logo): it only looked for the pictures in `PC_External`, which is a texture pack and not part of the Steam game. It now reads them from the game's `Data_PC.rkv`, and still prefers a `PC_External` file where there is one. If neither has a picture, a drawn sunset takes the place of the flat colours.
+
 ## v1.0.0
 
 Checked in the game on the owner's PC (level 1: start, portal, lilies, grass) and passed by the owner. Items marked otherwise were only seen in a small stand-in program that runs the real renderer. Other levels were not checked.
