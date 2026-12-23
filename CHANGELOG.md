@@ -2,9 +2,9 @@
 
 Builds are identified by the git commit in the launcher title bar. "Untested" means not yet played by the owner.
 
-## Unreleased
+## v1.0.3
 
-Seen under Wine only, not yet on Windows.
+Launcher only; the graphics are the same as in v1.0.1.
 - **Full-screen launcher sat small in the top left** with black around it (Proton, game mode): it now grows to fill the screen and stays centred, so the close button is in its corner.
 - "Start from Steam": the last line of step 3 was cut off.
 
