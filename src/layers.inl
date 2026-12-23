@@ -46,13 +46,13 @@ static void LayerEnd() {
     o_glColorMask(lyS.cm[0], lyS.cm[1], lyS.cm[2], lyS.cm[3]); o_glDepthMask(lyS.dm);
 }
 
-// The game's fonts are uncompressed pictures of white letters (Font_*.wtx): white wherever there is anything, and see-through between the letters. No other texture is like that.
+// The game's fonts are uncompressed pictures of white letters (Font_*.wtx): mostly white, and see-through between the letters. No other texture is like that.
 static void TextOnUpload(GLuint id, int lvl, int w, int h, GLenum fmt, GLenum ty, const void* px) {
     if (lvl != 0 || !id || id >= kTexArr || !g_texSurfArr || !px || w < 128 || h < 64 || ty != 0x1401) return;
     int bpp = fmt == 0x1908 || fmt == 0x80E1 ? 4 : fmt == 0x190A /*LUMINANCE_ALPHA*/ ? 2 : fmt == 0x1906 /*ALPHA*/ ? 1 : 0; int n = 0, clear = 0, solid = 0, white = 0;
     if (bpp) for (int y = 1; y < h; y += 3) for (int x = 1; x < w; x += 3) { const uint8_t* q = (const uint8_t*)px + ((size_t)y * w + x) * bpp; int a = q[bpp - 1]; bool wh = true; for (int c = 0; c + 1 < bpp; c++) wh = wh && q[c] >= 235;
         n++; clear += a < 8; solid += a > 200; white += a > 200 && wh; }
-    bool font = n && clear > n / 4 && solid > n / 100 && white > solid * 0.97;
+    bool font = n && clear > n / 4 && solid > n / 100 && white > solid * 0.4;   // 60 to 69 percent in the game: the fonts also hold coloured gamepad buttons. Other textures: 0
     if (font) g_texSurfArr[id] = SURF_TEXT;
     static int logs; if (logs < 60) { logs++; logf("[text] uncompressed texture id=%u %dx%d fmt=%#x clear=%d%% solid=%d%% white=%d%%%s", id, w, h, fmt, n ? clear * 100 / n : 0, n ? solid * 100 / n : 0, solid ? white * 100 / solid : 0, font ? " -> font" : ""); }
 }
