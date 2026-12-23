@@ -51,7 +51,7 @@ The README lists what the mod changes (`README.md:15-30`). A short checklist:
 - **Renderer log**: `<game folder>\tyrender.log`. The file is recreated at each start (`src/tyrender.cpp:708`), so copy it before you start the game again.
 - **Session report**: `<game folder>\tyrender\logs\TYHD_report_<time>_<build>.txt`, one per start. Written locally and never sent (`src/sesslog.inl:1-2`, `:259-262`). Settings are in `[report]` (`src/default_tyrender.ini:90-96`): `Enable=1`, `CaptureSeconds=300`, `MaxBytes=1048576`, `KeepFiles=10`. The file has a header with build, hardware and software basics, frame-time rows for the first 300 seconds, and event lines. Events include GL errors, shader failures, settings changes, screenshots and window changes (`src/sesslog.inl:1-6`). It does not list usernames, computer names, serial numbers, addresses or personal folder paths (`README.md:244`). The full description is in [session-report.md](session-report.md).
 - **Game log**: `<game folder>\TyOutputLog.txt`, written by the game itself (`docs/START_HERE.md:89`).
-- **Report button**: the launcher's Advanced tab opens the logs folder (`README.md:234`).
+- **Report button**: the launcher's Settings > Tools > Open folder opens the logs folder (`README.md:234`).
 
 ### Symptom table
 

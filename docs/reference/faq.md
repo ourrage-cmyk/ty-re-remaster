@@ -62,7 +62,7 @@ You changed a slider after choosing a preset, so the settings no longer match an
 Some settings apply live and some need a restart. A setting marked "Live" applies while the game runs, through the launcher or the `tyrender\reload` file (README.md:270). Settings marked "(restart)" need a restart, such as `[shadows] MapScale` and `[tess] Enable` (README.md:300-314). The reload file is polled every 8 frames (`src/tyrender.cpp:594-603`).
 
 ### T18. Can I edit the settings by hand?
-Yes. Edit `tyrender.ini` in the game folder, or open it from **Advanced (ini)...** in the launcher (README.md:263; README.md:198). Keep a copy of the original before you edit it.
+Yes. Edit `tyrender.ini` in the game folder, or open it from **Settings > Tools > Edit file** in the launcher (README.md:263; README.md:198). Keep a copy of the original before you edit it.
 
 ### T19. How do I add the mod to Steam?
 Right-click the game in Steam, open Properties > Launch options, and paste the text the installer shows. It has the form `"<game folder>\TYLauncher.exe" --play %command%` (`src/installer/setup.c:115`). The installer's own wording is in `src/installer/setup.c:115`.

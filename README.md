@@ -195,7 +195,7 @@ Files it replaces are backed up in `tyrender\backup`. Your existing `tyrender.in
 
 The launcher is a single file. The renderer DLL and default settings are built into it. The title bar shows the version and build id.
 
-**Play original (no mod)** starts the untouched game. **Advanced (ini)...** opens `tyrender.ini`.
+**Play the original game** starts the untouched game. **Settings > Tools > Edit file** opens `tyrender.ini`.
 
 **Memory:** `TY_tyrender.exe` is marked Large Address Aware (4 GB instead of 2 GB). Without this, the 32-bit game can run out of memory with the HD texture pack (log line: `CMKHeap - Out of memory`).
 
@@ -232,7 +232,7 @@ Hit a glitch? Ta for reporting it. Send the newest `TYHD_report_` file from `tyr
 
 ## Reporting a bug
 
-Every time you press Play, the mod writes a short report file next to the game: `tyrender\logs\TYHD_report_<time>_<build>.txt`. Press **Open bug report folder** on the launcher's Tools tab to open that folder.
+Every time you press Play, the mod writes a short report file next to the game: `tyrender\logs\TYHD_report_<time>_<build>.txt`. Press **Open bug report folder** under Settings > Tools in the launcher to open that folder.
 
 To report a problem, send:
 
@@ -261,7 +261,7 @@ Cheers to everyone who sends a log, a screenshot or a "it flickers on my card" m
 
 ## For modders
 
-Presets cover most needs, and the launcher writes the values it needs. This part is for tinkerers. To tune by hand, edit `tyrender.ini` in the game folder, or open it from **Advanced (ini)...** in the launcher. Per-option costs are in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+Presets cover most needs, and the launcher writes the values it needs. This part is for tinkerers. To tune by hand, edit `tyrender.ini` in the game folder, or open it from **Settings > Tools > Edit file** in the launcher. Per-option costs are in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
 If a graphics card or driver cannot run an effect (for example no GL 4.3 compute for the fog, or a shader that does not compile), **that effect switches itself off** and the frame is drawn without it. The renderer does not fall back to a slower path. Check `tyrender.log` for the reason.
 

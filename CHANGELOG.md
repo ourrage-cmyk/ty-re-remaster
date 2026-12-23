@@ -15,6 +15,11 @@ From the owner's playtest of 2026-12-23
 - **Possible crash in the bounce light** when the game had not yet used a certain driver function (seen in the stand-in only).
 - **"Original game" pictures** still had this mod's shine and fog settings. They are now off as well.
 
+Launcher redesign (seen under Wine, not yet on Windows)
+- Themed after the game's menus, with the art and menu font read from your installed game (nothing from the game is shipped): a home screen with graphics quality and a large Play button, and a Settings view with a side menu (Effects, Light & shadow, Fog & air, Picture, Tools). Every setting has its description and cost next to it. The window is sharp on scaled displays. Enter plays, Esc goes back; mouse, keyboard and gamepad work.
+- The home screen shows the title screen's own 3D logo, drawn from your installed game. The chosen quality and Play are plain plates, so nothing is cut off at the bottom of the window.
+- "Distance haze" goes up to 12, like "Fog strength" in the F10 panel. A value set in the game is shown and kept unless you move that slider, reset the sliders or pick a quality.
+
 Fixed
 - **Fire, water, glow and leaf cards ignore the fog** (#4, #115, #82): the game draws them after the fog pass. They now take the same fog as what is behind them (`[fog] LateVolume=1`). The older boost keys could not work, because the game's own fog is zero before its start distance; they are now neutral and only used with `LateVolume=0`.
 - **Fog too heavy looking down**: density below the camera is capped (`[atmos] DownDensity=1.0`: no denser than at camera height; it could reach 20 times). In the game, sand seen from above went from 217/134/83 to 210/111/51 at 1.0 instead of 3.0; without the mod it is 207/89/17.
