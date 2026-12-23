@@ -24,7 +24,7 @@ The mod fixes those four things and keeps the paint job:
 - **Haze.** Volumetric fog with light shafts. Distant rocks lose a little colour, and the haze follows the real sky.
 - **Bounce light** (High and Ultra). Surfaces pick up a little colour from their neighbours.
 - **Smoother image.** TAA or FXAA for edges, with gentle sharpening and grading.
-- **A launcher with sliders.** Every effect has a slider, a short description and a rough cost, and your settings are saved.
+- **A themed launcher.** A home screen with graphics quality and a large Play button, and a Settings view with a side menu. Every effect has a slider, a description and a rough cost, your settings are saved, and mouse, keyboard and gamepad all work.
 
 Nothing in the game files is changed. The original `TY.exe` is never modified, so to remove the mod, delete its files.
 
@@ -217,9 +217,9 @@ By hand: delete `tyrender.dll`, `TYLauncher.exe`, `TY_tyrender.exe`, `tyrender.i
 Ty's still got a few rough edges. Here they are, straight from playtests. Where a fix is on `main`, it is marked untested.
 
 - **Water:** the light on Ty ramps up and down slowly in water instead of flickering (#5). Lily pads and rocks look brighter than the water under them, and fog is heavier looking down than across (#4). A water outline shows when viewed from above (#104).
-- **Fog:** sky and red rock now fade smoothly, and fog on trees is slight. Fire is not fogged (#4).
+- **Fog:** sky and red rock now fade smoothly, and fog on trees is slight. Fire and glow are now fogged like what is behind them (#4, #115), but that is untested.
 - **Shadows:** a sharp shadow line crosses the bridge near the fire (#103).
-- **Portal light:** the rainbow portal does not light the ground (#9). `[emit] Enable` is off by default because it draws a white band when on.
+- **Portal light:** the portal and fire light are off by default (`[emit] Enable`; switch it on in F10 or the launcher). The current light changes are untested, so tell us what the portal looks like with it on (#9).
 - **Character shadows:** a thin bright line can run through the shadow edge on characters (face, bag), and the shadow looks slightly grid-like.
 - **Dark halo:** a dark halo can appear behind a character, on the side away from the camera.
 - **White rim:** fern shadows on the ground have a white rim.
@@ -228,7 +228,7 @@ Ty's still got a few rough edges. Here they are, straight from playtests. Where 
 - **Trails:** TAA can leave a faint trail on fast animation.
 - **Low-resolution textures:** relief comes from the texture's own colour, so it is weaker on low-resolution textures.
 - **Shimmer:** shimmer during fast camera moves has not been measured formally.
-- **F10 settings panel:** if F10 does nothing, an older `tyrender.ini` still has `[overlay] Key=0`. Set `Key=F10`. The panel was rewritten after v0.3.6 beta 3 and is not yet tested in a level (#12, #79).
+- **F10 settings panel:** if F10 does nothing, an older `tyrender.ini` still has `[overlay] Key=0`. Set `Key=F10`. The panel was rewritten recently and is not yet tested in a level (#12, #79).
 - **Game version:** built against the 2020-04-04 `TY.exe`. Other game versions are untested.
 - **Reference:** the full settings, shader, pass-order and troubleshooting reference is in [docs/reference/](docs/reference/README.md).
 
