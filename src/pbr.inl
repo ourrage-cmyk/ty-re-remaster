@@ -27,7 +27,7 @@ static void LoadPbrConfig() {
     PF("NormalStrength", "1.0", g_pbrNormal) PF("Specular", "0.5", g_pbrSpec) PF("Roughness", "0.65", g_pbrRough) PF("HeightScale", "3.0", g_pbrHeight)
     PF("LowFreqBump", "0.6", g_pbrLowBump) PF("Cavity", "0.30", g_pbrCavity) PF("ValleyRough", "0.30", g_pbrValleyRough) PF("Sheen", "0.12", g_pbrSheen)
     PF("DetailStrength", "1.0", g_tsDetail) PF("DetailScale", "1.0", g_tsDetailScale) PF("DetailTexture", "1.0", g_tsDetailTex) PF("DetailDisp", "0.8", g_tsDetailDisp)
-    g_texSurfaceBump = GetPrivateProfileIntA("pbr", "SurfaceBump", 1, ini); PF("WoodBump", "1.25", g_texWoodBump) PF("GroundBump", "0.4", g_texGroundBump)   // per surface, tex.inl
+    g_texSurfaceBump = GetPrivateProfileIntA("pbr", "SurfaceBump", 1, ini); PF("WoodBump", "1.25", g_texWoodBump) PF("GroundBump", "0.4", g_texGroundBump) PF("GrainMin", "0.45", g_texGrainMin)   // per surface, tex.inl
     g_texWoodBump = fminf(fmaxf(g_texWoodBump, 0.02f), 2.0f); g_texGroundBump = fminf(fmaxf(g_texGroundBump, 0.02f), 2.0f);
     PF("FadeStart", "1500", g_pbrFade0) PF("FadeEnd", "3500", g_pbrFade1)
 #undef PF
