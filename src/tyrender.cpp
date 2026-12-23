@@ -102,7 +102,7 @@ static float g_fogDistance = 1.0f, g_fogAmount = 1.0f;   // [fog] Distance / Amo
 static bool GIMaskBegin(); static void GIMaskEnd(); static void RunGI(GLuint depthTex, int w, int h); static void LoadGIConfig(); static void PollGIFlags();
 static int g_pendingShadowUnit[2] = {-1, -1}; static GLuint g_shadowTex[2];   // engine cascade shadow maps (resolved at draw time)
 static void GProf(int m); static void GProfNextFrame();
-static void FogDiagDraw(); static bool LateFogBegin(); static void LateFogEnd(); static bool SeeThruDepthBegin(); static void SeeThruDepthEnd();
+static void FogDiagDraw(); static bool LateFogBegin(const char* via); static int g_fogDiag = 0; static void LateFogEnd(); static bool SeeThruDepthBegin(); static void SeeThruDepthEnd();
 static void RunAtmos(GLuint depthTex, int w, int h); static void LoadAtmosConfig(); static void PollAtmosFlags();
 static bool EmitBegin(); static void EmitEnd(); static void EmitQBegin(); static void EmitQEnd(); static void RunEmit(int w, int h); static void LoadEmitConfig();   // emit.inl (phase 2)
 static void OnNamedUniformMat(int id, const GLfloat* v, GLboolean t); static void OnNamedUniform4(int id, const GLfloat* v);
@@ -112,6 +112,8 @@ static void LoadPbrConfig(); static bool PbrRewriteVS(std::string& s); static bo
 static void TexOnUpload(GLuint id, int lvl, GLenum ifmt, int w, int h, const void* px, int bytes); static void LoadTexTags(); static void TexReport(); static void TexDrawPrep(); static void SpillLogDraw(); static int g_progDiffUnit[8192];
 static bool DecalRewriteFS(std::string& s); static void TexOnLink(GLuint p); static bool EmitRewriteFS(std::string& s); static void EmitOnLink(GLuint p);
 static bool g_curProgTess; static unsigned g_tessBadDrawsExt; static bool IsTessProg(GLuint p); static void TessPatchMode();
+static bool LateFogRewriteFS(std::string& s); static void LateFogOnLink(GLuint p); static bool LateVolDraw();   // latefog.inl
+static void LoadFogConfig(); static void ForgetProgram(GLuint p); static void ForgetShader(GLuint s);   // GL reuses ids: drop everything remembered about the old owner
 
 // ---------------------------------------------------------------- IAT patching
 static bool PatchIAT(HMODULE mod, const char* dll, const char* fn, void* hook, void** orig) {
@@ -159,7 +161,8 @@ static int g_shLod = 0;                                        // [lod] Enable=1
 static void LoadShadowConfig() {
     char ini[MAX_PATH]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir); char b[32];
     g_shPatch = GetPrivateProfileIntA("shadows", "Patch", 1, ini); g_shTemporal = GetPrivateProfileIntA("shadows", "Temporal", 0, ini); g_shGrid = GetPrivateProfileIntA("shadows", "Grid", 1, ini);
-    g_shMapScale = GetPrivateProfileIntA("shadows", "MapScale", 2, ini); if (g_shMapScale < 1) g_shMapScale = 1; if (g_shMapScale > 4) g_shMapScale = 4;
+    if (!g_frame) g_shMapScale = GetPrivateProfileIntA("shadows", "MapScale", 2, ini);   // start-up only: the maps are allocated once
+    if (g_shMapScale < 1) g_shMapScale = 1; if (g_shMapScale > 4) g_shMapScale = 4;
     g_shTaps = GetPrivateProfileIntA("shadows", "Taps", 16, ini); if (g_shTaps < 4) g_shTaps = 4; if (g_shTaps > 32) g_shTaps = 32;
     GetPrivateProfileStringA("shadows", "Radius", "1.4", b, sizeof b, ini); g_shRadius = (float)atof(b);
     GetPrivateProfileStringA("shadows", "Strength", "0.5", b, sizeof b, ini); g_shStrength = (float)atof(b);
@@ -198,6 +201,7 @@ static bool PatchShadowShader(std::string& s) {
     n += ReplaceAll(s, "SHADOWTEXTURE(shadowTexture2, v_shadowCoord2)", "TyPCFL(shadowTexture2, v_shadowCoord2, tyShLod)");
     n += ReplaceAll(s, "SHADOWTEXTURE(shadowTexture3, v_shadowCoord3)", "TyPCFL(shadowTexture3, v_shadowCoord3, tyShLod)");
     n += ReplaceAll(s, "shadowAmount * 0.5", "shadowAmount * tyShadowStrength");   // set per program after link (grass gets its own value)
+    if (g_fogDiag) { static int diagN = 0; if (diagN++ < 8) logf("[shadows] stock shadow patch replacements=%d", n); }
     if (!n) return false;
     // Filter: 4-tap probe (rotated cross, bilinear compare = 16 depth fetches). Fully lit / fully shadowed neighbourhoods (the vast majority of pixels) stop there.
     // Edge pixels take Vogel-spiral taps with a per-pixel interleaved-gradient rotation that changes every frame (TAA integrates it -> no stipple).
@@ -264,20 +268,22 @@ HOOK(void, glViewport, (GLint x, GLint y, GLsizei w, GLsizei h)) {
     if (g_shPatch && g_shMapScale > 1 && g_curFBO != 0 && w == 2048 && h == 2048) { w *= g_shMapScale; h *= g_shMapScale; }   // shadow pass into enlarged map
     CAP("glViewport %d %d %d %d", x, y, w, h); o_glViewport(x, y, w, h);
 }
-static GLenum g_blendS = 1, g_blendD = 0;   // last glBlendFunc (#9 spill log: additive draws)
+static void TexUseDraw(GLsizei n); static void TexUseShader(GLuint s, const std::string& src); static void TexUseReport();   // texuse.inl
+static bool g_blendOn = false; static GLenum g_blendS = 1, g_blendD = 0;   // last glBlendFunc (#9 spill log: additive draws)
 static unsigned g_activeUnit; static GLuint g_bound2D[32];   // texture id bound to GL_TEXTURE_2D per unit (to name RT allocations)
 HOOK(void, glBindTexture, (GLenum t, GLuint tex)) { if (t == 0x0DE1 && g_activeUnit < 32) g_bound2D[g_activeUnit] = tex; CAP("glBindTexture %#x %u", t, tex); o_glBindTexture(t, tex); }
 HOOK(void, glClear, (GLbitfield m)) { CAP("glClear %#x", m); o_glClear(m); }
-static unsigned g_stencilEnables; HOOK(void, glEnable, (GLenum c)) { if (c == 0x0B90) g_stencilEnables++; CAP("glEnable %#x", c); o_glEnable(c); }
-HOOK(void, glDisable, (GLenum c)) { CAP("glDisable %#x", c); o_glDisable(c); }
+static unsigned g_stencilEnables; HOOK(void, glEnable, (GLenum c)) { if (c == 0x0B90) g_stencilEnables++; if (c == 0x0BE2) g_blendOn = true; CAP("glEnable %#x", c); o_glEnable(c); }
+HOOK(void, glDisable, (GLenum c)) { if (c == 0x0BE2) g_blendOn = false; CAP("glDisable %#x", c); o_glDisable(c); }
 HOOK(void, glBlendFunc, (GLenum s, GLenum d)) { CAP("glBlendFunc %#x %#x", s, d); g_blendS = s; g_blendD = d; o_glBlendFunc(s, d); }
 HOOK(void, glDepthMask, (GLboolean f)) { CAP("glDepthMask %d", f); o_glDepthMask(f); }
 HOOK(void, glColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) { CAP("glColorMask %d%d%d%d", r, g, b, a); o_glColorMask(r, g, b, a); }
-HOOK(void, glDrawElements, (GLenum m, GLsizei n, GLenum t, const GLvoid* idx)) { g_draws++; TexDrawPrep(); SpillLogDraw(); FogDiagDraw(); bool lateFog = LateFogBegin();
+HOOK(void, glDrawElements, (GLenum m, GLsizei n, GLenum t, const GLvoid* idx)) { g_draws++; TexDrawPrep(); TexUseDraw(n); SpillLogDraw(); FogDiagDraw();
     if (g_curProgTess) { if (m != 4) { g_tessBadDrawsExt++; return; } TessPatchMode(); m = 0x000E; }   // tessellated programs only accept GL_PATCHES
+    bool lateFog = LateFogBegin("elements");   // after the early return above, so a boost can never outlive its draw
     for (int k = 0; k < 2; k++) if (g_pendingShadowUnit[k] >= 0) { if (g_pendingShadowUnit[k] < 32) g_shadowTex[k] = g_bound2D[g_pendingShadowUnit[k]]; g_pendingShadowUnit[k] = -1; } bool zFix = SeeThruDepthBegin(); CAP("glDrawElements %#x n=%d", m, n); EmitQBegin(); o_glDrawElements(m, n, t, idx); EmitQEnd(); if (zFix) SeeThruDepthEnd(); if (lateFog) LateFogEnd(); if (GIMaskBegin()) { o_glDrawElements(m, n, t, idx); GIMaskEnd(); } if (EmitBegin()) { o_glDrawElements(m, n, t, idx); EmitEnd(); } }
-HOOK(void, glDrawArrays, (GLenum m, GLint f, GLsizei n)) { g_draws++; TexDrawPrep();
-    if (g_curProgTess) { if (m != 4) { g_tessBadDrawsExt++; return; } TessPatchMode(); m = 0x000E; } CAP("glDrawArrays %#x first=%d n=%d", m, f, n); EmitQBegin(); o_glDrawArrays(m, f, n); EmitQEnd(); if (GIMaskBegin()) { o_glDrawArrays(m, f, n); GIMaskEnd(); } if (EmitBegin()) { o_glDrawArrays(m, f, n); EmitEnd(); } }
+HOOK(void, glDrawArrays, (GLenum m, GLint f, GLsizei n)) { g_draws++; TexDrawPrep(); TexUseDraw(n);
+    if (g_curProgTess) { if (m != 4) { g_tessBadDrawsExt++; return; } TessPatchMode(); m = 0x000E; } CAP("glDrawArrays %#x first=%d n=%d", m, f, n); bool lateFog = LateFogBegin("arrays"); EmitQBegin(); o_glDrawArrays(m, f, n); EmitQEnd(); if (lateFog) LateFogEnd(); if (GIMaskBegin()) { o_glDrawArrays(m, f, n); GIMaskEnd(); } if (EmitBegin()) { o_glDrawArrays(m, f, n); EmitEnd(); } }
 HOOK(void, glTexImage2D, (GLenum t, GLint lvl, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum fmt, GLenum ty, const GLvoid* px)) {
     // enlarge the 2048^2 cascade shadow maps (texel size is read from textureSize() in patched shaders)
     if (g_shPatch && g_shMapScale > 1 && !px && ifmt == 0x81A7 && w == 2048 && h == 2048) { w *= g_shMapScale; h *= g_shMapScale; logf("[shadows] shadow map enlarged to %dx%d", w, h); }
@@ -337,7 +343,9 @@ HOOK(void, glBlitFramebuffer, (GLint a, GLint b, GLint c, GLint d, GLint e, GLin
     CAP("glBlitFramebuffer %d,%d,%d,%d -> %d,%d,%d,%d mask=%#x filter=%#x", a, b, c, d, e, f, g, h, m, fl); o_glBlitFramebuffer(a, b, c, d, e, f, g, h, m, fl); }
 HOOK(void, glUseProgram, (GLuint p)) { g_curProg = p; g_curProgTess = IsTessProg(p); PbrApply(p); LightApply(p); CAP("glUseProgram %u", p); o_glUseProgram(p); }
 HOOK(void, glActiveTexture, (GLenum u)) { g_activeUnit = u - 0x84C0; CAP("glActiveTexture %#x", u); o_glActiveTexture(u); }
-HOOK(GLuint, glCreateShader, (GLenum type)) { GLuint s = o_glCreateShader(type); g_shaderType[s] = type; return s; }
+HOOK(void, glBlendFuncSeparate, (GLenum s, GLenum d, GLenum sa, GLenum da)) { CAP("glBlendFuncSeparate %#x %#x %#x %#x", s, d, sa, da); g_blendS = s; g_blendD = d; o_glBlendFuncSeparate(s, d, sa, da); }
+HOOK(GLuint, glCreateShader, (GLenum type)) { GLuint s = o_glCreateShader(type); ForgetShader(s); g_shaderType[s] = type; return s; }
+HOOK(GLuint, glCreateProgram, ()) { GLuint p = o_glCreateProgram(); ForgetProgram(p); return p; }
 HOOK(void, glAttachShader, (GLuint p, GLuint s)) { logf("glAttachShader prog=%u shader=%u", p, s); TessOnAttach(p, s); o_glAttachShader(p, s); }
 HOOK(void, glLinkProgram, (GLuint p)) { logf("glLinkProgram %u", p); TessLink(p); AfterLink(p); }
 HOOK(GLint, glGetUniformLocation, (GLuint p, const GLchar* n)) {
@@ -350,6 +358,28 @@ HOOK(GLint, glGetUniformLocation, (GLuint p, const GLchar* n)) {
     static const char* names[] = {"", "shadowVPMatrix1", "shadowVPMatrix2", "shadowDir", "fogColour", "shadowTexture1", "shadowTexture2", "fogCoords", "diffuseTexture"};
     if (l >= 0) for (int i = 1; i < 9; i++) if (!strcmp(n, names[i])) g_namedLocs[((uint64_t)p << 32) | (uint32_t)l] = i;
     return l;
+}
+typedef PROC(WINAPI* wglGetProcAddress_t)(LPCSTR);
+static wglGetProcAddress_t o_wglGetProcAddress;
+// The game lists the active uniforms of every program it links and stores one record per uniform, indexed by its own table of known names. A name it does
+// not know ("** Unknown uniform: tyFog[0]" in TyOutputLog.txt) gets index -1 and is stored anyway: the record pointer lands on the "attribute 4 is used"
+// byte (0x34 + 4), so attribute 4 is switched on or off by the low byte of a heap address (grass and skinned meshes need it: missing grass, exploded Ty),
+// and every program switch uploads value slot -1, a glUniform*v read up to 1 MB behind a 32 KB heap block (driver crash). So the game must never see
+// the uniforms this DLL adds. All of them start with "ty"; no uniform of the game does.
+typedef void(WINAPI* glGetActiveUniform_t)(GLuint, GLuint, GLsizei, GLsizei*, GLint*, GLenum*, GLchar*); static glGetActiveUniform_t o_glGetActiveUniform;
+static std::unordered_map<GLuint, std::vector<GLuint>> g_gameUniforms;   // program -> real indices of the uniforms the game may see
+HOOK(void, glGetProgramiv, (GLuint p, GLenum pn, GLint* v)) {
+    o_glGetProgramiv(p, pn, v);
+    if (pn != 0x8B86 /*GL_ACTIVE_UNIFORMS*/ || !v) return;
+    if (!o_glGetActiveUniform) o_glGetActiveUniform = (glGetActiveUniform_t)o_wglGetProcAddress("glGetActiveUniform");
+    if (!o_glGetActiveUniform) return;
+    std::vector<GLuint>& l = g_gameUniforms[p]; l.clear();
+    for (GLint i = 0; i < *v; i++) { char n[256] = ""; GLsizei len = 0; GLint sz = 0; GLenum ty = 0; o_glGetActiveUniform(p, i, sizeof n, &len, &sz, &ty, n); if (strncmp(n, "ty", 2)) l.push_back(i); }
+    *v = (GLint)l.size();
+}
+static void WINAPI h_glGetActiveUniform(GLuint p, GLuint i, GLsizei cap, GLsizei* len, GLint* sz, GLenum* ty, GLchar* n) {
+    auto l = g_gameUniforms.find(p); if (l != g_gameUniforms.end() && i < l->second.size()) i = l->second[i];
+    o_glGetActiveUniform(p, i, cap, len, sz, ty, n);
 }
 HOOK(void, glUniformMatrix4fv, (GLint l, GLsizei c, GLboolean t, const GLfloat* v)) {
     CAP("glUniformMatrix4fv loc=%d count=%d", l, c);
@@ -379,6 +409,7 @@ HOOK(void, glShaderSource, (GLuint s, GLsizei count, const GLchar* const* str, c
         snprintf(path, sizeof path, "%styrender\\dump\\%08x.%s.glsl", g_dir, h, ext);
         if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) { FILE* f = fopen(path, "wb"); if (f) { fwrite(src.data(), 1, src.size(), f); fclose(f); } }
     }
+    TexUseShader(s, src);
     std::string ov;
     snprintf(path, sizeof path, "%styrender\\override\\%08x.glsl", g_dir, h);
     bool useOv = g_overrideShaders && ReadFileStr(path, ov);
@@ -395,8 +426,10 @@ HOOK(void, glShaderSource, (GLuint s, GLsizei count, const GLchar* const* str, c
     if (!useOv && type == GL_FRAGMENT_SHADER) {   // order: PBR (normals/spec) -> shadow patch (PCF, strength) -> light model; each stage is optional
         std::string p = src;
         bool pb = PbrRewriteFS(p), sh = g_shPatch && PatchShadowShader(p), lt = LightRewriteFS(p), dc = DecalRewriteFS(p), em = EmitRewriteFS(p);   // decal, then emit: both rewrite the stock output line
-        if (pb || sh || lt || dc || em) {
-            if (TestCompile(type, p)) { ov = p; useOv = true; logf("glShaderSource shader=%u hash=%08x [FS:%s%s%s%s]", s, h, pb ? " PBR" : "", sh ? " SHADOW" : "", lt ? " LIGHT" : "", dc ? " DECAL" : ""); }
+        std::string noFog = p; bool lf = LateFogRewriteFS(p);   // last: wraps main
+        if (lf && !TestCompile(type, p)) { logf("[latefog] %08x wrapper failed to compile, shader stays without late fog", h); p = noFog; lf = false; }
+        if (pb || sh || lt || dc || em || lf) {
+            if (TestCompile(type, p)) { ov = p; useOv = true; logf("glShaderSource shader=%u hash=%08x [FS:%s%s%s%s%s]", s, h, pb ? " PBR" : "", sh ? " SHADOW" : "", lt ? " LIGHT" : "", dc ? " DECAL" : "", lf ? " LATEFOG" : ""); }
             else {
                 logf("[fs] %08x combined rewrite failed to compile (pbr=%d shadow=%d light=%d) -> trying shadow patch alone", h, pb, sh, lt);
                 std::string q = src; if (g_shPatch && PatchShadowShader(q) && TestCompile(type, q)) { ov = q; useOv = true; }
@@ -438,8 +471,6 @@ HOOK(void, glUniform1i, (GLint l, GLint v)) {
     o_glUniform1i(l, v);
 }
 
-typedef PROC(WINAPI* wglGetProcAddress_t)(LPCSTR);
-static wglGetProcAddress_t o_wglGetProcAddress;
 #include "tex.inl"
 struct ProcHook { const char* name; void* hook; void** orig; };
 #define PH(n) { #n, (void*)h_##n, (void**)&o_##n }
@@ -454,10 +485,11 @@ static ProcHook g_procHooks[] = {
     PH(glCompressedTexImage2D), PHA("glCompressedTexImage2DARB", glCompressedTexImage2D),
     PH(glUseProgram), PHA("glUseProgramObjectARB", glUseProgram),
     PH(glActiveTexture), PHA("glActiveTextureARB", glActiveTexture),
-    PH(glCreateShader), PHA("glCreateShaderObjectARB", glCreateShader),
+    PH(glCreateShader), PHA("glCreateShaderObjectARB", glCreateShader), PH(glCreateProgram), PHA("glCreateProgramObjectARB", glCreateProgram),
+    PH(glBlendFuncSeparate), PHA("glBlendFuncSeparateEXT", glBlendFuncSeparate),
     PH(glAttachShader), PHA("glAttachObjectARB", glAttachShader),
     PH(glLinkProgram), PHA("glLinkProgramARB", glLinkProgram),
-    PH(glGetUniformLocation), PHA("glGetUniformLocationARB", glGetUniformLocation),
+    PH(glGetProgramiv), PH(glGetActiveUniform), PH(glGetUniformLocation), PHA("glGetUniformLocationARB", glGetUniformLocation),
     PH(glUniformMatrix4fv), PHA("glUniformMatrix4fvARB", glUniformMatrix4fv),
     PH(glShaderSource), PHA("glShaderSourceARB", glShaderSource),
     PH(glUniform4fv), PHA("glUniform4fvARB", glUniform4fv), PH(glUniform4f), PHA("glUniform4fARB", glUniform4f), PH(glUniform1i), PHA("glUniform1iARB", glUniform1i),
@@ -517,6 +549,8 @@ static void Snapshot(HDC dc) {
     if (GetFileAttributesA(req) == INVALID_FILE_ATTRIBUTES) return;
     std::string name; ReadFileStr(req, name);
     while (!name.empty() && (name.back() == '\r' || name.back() == '\n' || name.back() == ' ')) name.pop_back();
+    if (name.size() > 60) name.resize(60);
+    for (char& c : name) if (!isalnum((unsigned char)c) && c != '-' && c != '_' && c != '.') c = '_';   // a file name, never a path
     if (name.empty()) name = "snap_" + std::to_string(g_frame);
     static glGetIntegerv_t getI = (glGetIntegerv_t)GetProcAddress(GetModuleHandleA("opengl32.dll"), "glGetIntegerv");
     GLint vp[4] = {0, 0, 0, 0}; getI(0x0BA2 /*GL_VIEWPORT*/, vp);
@@ -549,10 +583,12 @@ static void Snapshot(HDC dc) {
 #include "ao.inl"
 #include "fx.inl"
 #include "gi.inl"
+#include "latefog.inl"
 #include "atmos.inl"
 #include "emit.inl"
 #include "tess.inl"
 #include "pbr.inl"
+#include "texuse.inl"
 #include "light.inl"
 #include "debugcam.inl"
 #include "sesslog.inl"
@@ -570,7 +606,23 @@ static void ApplyShadowStrength(GLuint p) {
 static void AfterLink(GLuint p) {
     GLint loc = o_glGetUniformLocation ? o_glGetUniformLocation(p, "tyShadowStrength") : -1;
     if (loc >= 0) { g_shadowStrengthLoc[p] = loc; GLint lodLoc = o_glGetUniformLocation(p, "tyShLod"); if (lodLoc >= 0) g_shadowLodLoc[p] = lodLoc; ApplyShadowStrength(p); }
-    PbrOnLink(p); LightOnLink(p); TexOnLink(p); EmitOnLink(p);
+    PbrOnLink(p); LightOnLink(p); TexOnLink(p); EmitOnLink(p); LateFogOnLink(p);
+}
+// GL hands out the id of a deleted object again. Everything the hooks remember is keyed by id, so an old entry would then be applied to a different shader:
+// a stale g_tessVS entry makes TessLink treat the new program as tessellated and, when that link fails, compile the OLD vertex shader into it
+// (a skinned character drawn with a world vertex shader); a stale tyLt / VPMatrix / fogCoords location writes into whatever uniform sits there now.
+static unsigned g_idReuse;
+static void ForgetShader(GLuint s) {
+    if (g_tessVS.erase(s) + g_tessOrigVS.erase(s) + g_grassVS.erase(s) && g_idReuse++ < 20) logf("[ids] shader id %u reused: dropped the state of its previous owner", s);
+}
+static void ForgetProgram(GLuint p) {
+    size_t n = g_progShaders.erase(p) + g_tessProgs.erase(p) + g_tessLoc.erase(p) + g_ltLoc.erase(p) + g_pbrLocs.erase(p) + g_skinProgs.erase(p) + g_modelLocOf.erase(p) + g_shadowStrengthLoc.erase(p) + g_shadowLodLoc.erase(p);
+    g_tessCullLast.erase(p); g_tessStamp.erase(p); g_pbrStamp.erase(p); g_ltStamp.erase(p);
+    uint64_t lo = (uint64_t)p << 32, hi = ((uint64_t)p + 1) << 32;
+    g_vpLocs.erase(g_vpLocs.lower_bound(lo), g_vpLocs.lower_bound(hi));
+    for (auto it = g_namedLocs.begin(); it != g_namedLocs.end(); ) if (it->first >= lo && it->first < hi) it = g_namedLocs.erase(it); else ++it;
+    if (p < 8192) { g_progFogLoc1[p] = 0; g_progDiffUnit[p] = 0; g_progKind[p] = 0; g_progTyTexLoc[p] = g_progTyWaterLoc[p] = g_progTyDecalLoc[p] = g_progTyEmitLoc[p] = -1; g_lateLoc1[p] = 0; }
+    if (n && g_idReuse++ < 20) logf("[ids] program id %u reused: dropped the state of its previous owner", p);
 }
 static bool TessRewriteVS(GLuint shader, std::string& src) {
     std::vector<TessVar> vars; std::string orig = src;
@@ -595,37 +647,63 @@ static void TessLink(GLuint p) {
     o_glLinkProgram(p);
 }
 
+static void LoadFogConfig() {
+    char ini[MAX_PATH], b[32]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
+    GetPrivateProfileStringA("fog", "Distance", "1.0", b, sizeof b, ini); g_fogDistance = (float)atof(b);
+    GetPrivateProfileStringA("fog", "Amount", "1.0", b, sizeof b, ini); g_fogAmount = (float)atof(b);
+    GetPrivateProfileStringA("fog", "LateBoost", "1.0", b, sizeof b, ini); g_lateFog = (float)atof(b);
+    g_lateVol = GetPrivateProfileIntA("fog", "LateVolume", 1, ini);
+}
+
+static void ReloadAllConfig() {   // everything that can change while the game runs
+    LoadAOConfig(); LoadFXConfig(); LoadAtmosConfig(); LoadGIConfig(); LoadEmitConfig(); LoadShadowConfig(); LoadPbrConfig(); LoadTessConfig(); LoadLightConfig(); LoadFogConfig();
+}
+static void PushLiveUniforms() {   // per-program values are otherwise pushed once per frame at glUseProgram: make every program take the new ones
+    g_pbrStamp.clear(); g_tessStamp.clear(); g_ltStamp.clear(); g_ltBlockFrame = ~0u;
+    ABRepush();
+}
+
+// The game is a 32-bit process: 2 GB of address space (4 GB with the large-address flag) for the game, its textures and the graphics driver together.
+// When it runs out the driver fails quietly: a mesh buffer is not filled (exploded characters, missing grass) or the driver crashes on a draw.
+static void LogMemory(const char* when) {
+    MEMORY_BASIC_INFORMATION mi; size_t used = 0, freeAll = 0, best = 0; SYSTEM_INFO si; GetSystemInfo(&si);
+    for (BYTE* p = (BYTE*)si.lpMinimumApplicationAddress; p < (BYTE*)si.lpMaximumApplicationAddress && VirtualQuery(p, &mi, sizeof mi); ) {
+        if (mi.State == MEM_FREE) { freeAll += mi.RegionSize; if (mi.RegionSize > best) best = mi.RegionSize; } else used += mi.RegionSize;
+        BYTE* n = (BYTE*)mi.BaseAddress + mi.RegionSize; if (n <= p) break; p = n;
+    }
+    logf("[mem] %s: address space used %u MB, free %u MB, largest free block %u MB%s", when, (unsigned)(used >> 20), (unsigned)(freeAll >> 20), (unsigned)(best >> 20), best < (64u << 20) ? "  <-- NEARLY FULL" : "");
+}
 typedef BOOL(WINAPI* SwapBuffers_t)(HDC);
 static SwapBuffers_t o_SwapBuffers;
 static BOOL WINAPI h_SwapBuffers(HDC dc) {
     if (g_cap) { logf("=== END CAPTURE frame %u (draws=%u) ===", g_frame, g_draws); fflush(g_log); }
     MotionFrame(dc);
     if ((g_frame & 7) == 0) {
-        Snapshot(dc); PollDebugCam(); MotionPoll(); PollAOFlags(); PollAtmosFlags(); PollGIFlags();
+        if (!g_ovOpen) Snapshot(dc);
+        PollDebugCam(); MotionPoll(); PollAOFlags(); PollAtmosFlags(); PollGIFlags();
         char p[MAX_PATH]; snprintf(p, sizeof p, "%styrender\\post_off", g_dir); g_fxOffFile = GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
         snprintf(p, sizeof p, "%styrender\\reload", g_dir);
-        if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { DeleteFileA(p); LoadAOConfig(); LoadFXConfig(); LoadAtmosConfig(); LoadGIConfig(); LoadEmitConfig(); LoadShadowConfig(); LoadPbrConfig(); LoadTessConfig(); LoadLightConfig(); LoadShotConfig(); LoadOverlayConfig(); g_pbrStamp.clear(); g_tessStamp.clear();
-            for (auto& kv : g_shadowStrengthLoc) ApplyShadowStrength(kv.first);
-            { char ini[MAX_PATH], b[32]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
-              GetPrivateProfileStringA("fog", "Distance", "1.0", b, sizeof b, ini); g_fogDistance = (float)atof(b);
-              GetPrivateProfileStringA("fog", "Amount", "1.0", b, sizeof b, ini); g_fogAmount = (float)atof(b); GetPrivateProfileStringA("fog", "LateBoost", "1.0", b, sizeof b, ini); g_lateFog = (float)atof(b); }
+        if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { DeleteFileA(p); ReloadAllConfig(); LoadShotConfig(); LoadOverlayConfig(); PushLiveUniforms();
             logf("[cfg] reloaded all"); SessIniCheck("reload"); }
     }   // poll the trigger file every 8 frames
-    TexReport();
+    TexReport(); TexUseReport();
     GProf(9);                                      // GPU timestamp: end of this frame's commands (before present, so vsync waits are not counted)
     ABShotFrame(dc);                               // A/B hotkey (abshot.inl): reads the frame just drawn, F11 by default
+    TestSetFrame(dc);                              // comparison pictures and light log (testset.inl), started from the panel
     OverlayFrame(dc);                              // settings overlay (overlay.inl): drawn after the A/B read so screenshots stay clean
+    if (g_ovOpen && (g_frame & 7) == 0) Snapshot(dc);   // snap.req with the panel open: the picture shows the panel
     BOOL r = o_SwapBuffers(dc);
     SessFrame(dc);
     GProfNextFrame();
     g_frame++;
     UpdateJitter();
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    if (g_frame == 120) LogMemory("menu");
     if (g_frame == 1) g_lastReport = now;
     else if (g_frame % 600 == 0) {
         double ms = (now.QuadPart - g_lastReport.QuadPart) * 1000.0 / g_qpf.QuadPart / 600.0;
         logf("[frame %u] avg %.2f ms/frame (%.1f fps), draws last frame=%u, tess progs=%u, skipped non-triangle tess draws=%u", g_frame, ms, 1000.0 / ms, g_draws, (unsigned)g_tessProgs.size(), g_tessBadDrawsExt);
-        g_lastReport = now;
+        g_lastReport = now; LogMemory("running");
     }
     g_draws = 0;
     g_cap = (g_capFrame1 && g_frame == (unsigned)g_capFrame1) || (g_capFrame2 && g_frame == (unsigned)g_capFrame2);
@@ -676,7 +754,7 @@ static void Install() {
     IAT_GL(glTexImage2D); IAT_GL(glCopyTexImage2D); IAT_GL(glReadPixels); IAT_GL(glGetString);
     IAT_GL(wglGetProcAddress); IAT_GL(wglCreateContext); IAT_GL(wglMakeCurrent);
     PatchIAT(exe, "GDI32.dll", "SwapBuffers", (void*)h_SwapBuffers, (void**)&o_SwapBuffers);
-    TexInstallHooks(exe);
+    TexInstallHooks(exe); OvInstallInput(exe);
 }
 
 // Dummy export so a patched TY.exe can import tyrender.dll (SRC\tyrender\patch_imports.ps1)
@@ -700,6 +778,7 @@ static LONG WINAPI CrashVEH(EXCEPTION_POINTERS* e) {
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)addr, &m)) GetModuleFileNameA(m, mod, MAX_PATH);
     logf("!!! EXCEPTION %08lx at %p (%s +0x%lx) frame=%u stage=%s prog=%u tessProg=%d fbo=%u", code, addr, LogPath(mod).c_str(), (unsigned long)((BYTE*)addr - (BYTE*)m), g_frame, (const char*)g_lastStage, g_curProg, (int)g_curProgTess, g_curFBO);
     if (code == EXCEPTION_ACCESS_VIOLATION) logf("    access %s address %p", e->ExceptionRecord->ExceptionInformation[0] ? "write" : "read", (void*)e->ExceptionRecord->ExceptionInformation[1]);
+    LogMemory("at the crash");
     void* bt[24]; USHORT n = RtlCaptureStackBackTrace(0, 24, bt, nullptr);
     for (USHORT i = 0; i < n; i++) { HMODULE bm = nullptr; char bmod[MAX_PATH] = "?"; if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)bt[i], &bm)) GetModuleFileNameA(bm, bmod, MAX_PATH); logf("    #%u %p %s +0x%lx", i, bt[i], strrchr(bmod, '\\') ? strrchr(bmod, '\\') + 1 : bmod, (unsigned long)((BYTE*)bt[i] - (BYTE*)bm)); }
     SessCrash(code, mod, (unsigned long)((BYTE*)addr - (BYTE*)m));
@@ -727,9 +806,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     LoadShadowConfig();
     LoadAtmosConfig();
     LoadGIConfig();
-    { char ini[MAX_PATH], b[32]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
-      GetPrivateProfileStringA("fog", "Distance", "1.0", b, sizeof b, ini); g_fogDistance = (float)atof(b);
-      GetPrivateProfileStringA("fog", "Amount", "1.0", b, sizeof b, ini); g_fogAmount = (float)atof(b); GetPrivateProfileStringA("fog", "LateBoost", "1.0", b, sizeof b, ini); g_lateFog = (float)atof(b); }
+    LoadFogConfig();
     LoadTessConfig();
     LoadPbrConfig(); LoadLightConfig(); LoadShotConfig(); LoadOverlayConfig(); LoadTexTags(); LoadEmitConfig();
     logf("tyrender stage1 loaded. paths in this log are relative to the game folder. capture=%d,%d dump=%d override=%d", g_capFrame1, g_capFrame2, g_dumpShaders, g_overrideShaders);

@@ -1,39 +1,78 @@
-// overlay.inl - in-game settings overlay (issue #12). Toggle with [overlay] Key= (F1..F24 or a virtual-key number; default 0 = off, the panel is disabled until a key is set).
-// The panel lists a few tyrender.ini settings that already have live reload paths. Keys while it is open:
-//   Up / Down = select, Left / Right = change the value, Enter = keep and close, Esc or the toggle key = discard and close.
+// overlay.inl - in-game settings panel (issue #12). F10 opens it ([overlay] Key= takes F1..F24 or a virtual-key number, 0 = off).
+// It lists the settings that take effect live, grouped by effect, and scrolls. Keys while it is open:
+//   Up / Down = choose, Left / Right = change (hold to repeat), Enter or the toggle key = keep and close, Esc = undo everything changed since it was opened.
 // Every change is written to tyrender.ini at once and the owning Load*Config() runs again, so the effect is visible immediately.
-// Discard writes each touched key back to its value from when the panel opened (a key that was absent is removed again).
-// The launcher stays the main settings UI. The panel only reads keys while the game window is in front, like the A/B hotkey.
-// Known v1 limits: arrow keys also reach the game while the panel is open; the panel is drawn with GDI into a DIB and uploaded with glDrawPixels.
-// Size: the panel grows with the game window (about 1x at 900 px high, 1.6x at 1440p, up to 3x) and shrinks so it never runs past the window edge.
+// Undo writes each touched key back to its value from when the panel opened (a key that was absent is removed again).
+// The panel only reads keys while the game window is in front. Known limit: the arrow keys also reach the game while it is open.
+// It is drawn with GDI into a DIB and uploaded with glDrawPixels.
 #include "build_id.h"
+#include "testset.inl"
 
-static int g_ovVk = 0;                          // off until [overlay] Key= is set (see default_tyrender.ini)
+static int g_ovVk = 0x79;                       // [overlay] Key=, F10 when the key is missing, 0 = off
 static bool g_ovOpen;
-static int g_ovSel;
+static int g_ovSel, g_ovTop;                    // selected row, first visible row
 static bool g_ovKeyDown[8];                     // edge detect: 0 toggle, 1 up, 2 down, 3 left, 4 right, 5 enter, 6 esc
+static ULONGLONG g_ovKeyNext[8];                // held key: time of the next repeat
 static HDC g_ovDc;
 static HBITMAP g_ovBmp;
-static HFONT g_ovFont;
+static HFONT g_ovFont, g_ovFontB;
 static unsigned char* g_ovPix;                  // BGRA, bottom-up (the order glDrawPixels wants)
 static int g_ovW, g_ovH;                        // bitmap size at the current scale
-static const int OV_W = 470, OV_LINES = 11, OV_LH = 20, OV_PAD = 10;   // rows: title, 8 settings, 2 hint lines
+static const int OV_W = 500, OV_LH = 25, OV_PAD = 12, OV_FIXED = 3;   // fixed rows: title and two hint lines
 
-struct OvItem { const char* sec; const char* key; float lo, hi, step; bool isInt; const char* label; };
+enum { OV_FLOAT, OV_INT, OV_ONOFF, OV_HEAD, OV_ACT };
+// def must match the default in the owning Load*Config(): it is what the renderer uses, and what is shown, while the key is missing from the ini.
+struct OvItem { int type; const char* label; const char* sec; const char* key; float def, lo, hi, step; };
 static const OvItem g_ovItems[] = {
-    {"post",    "Brightness", 0.50f, 1.50f, 0.02f, false, "Brightness"},
-    {"post",    "Saturation", 0.00f, 2.00f, 0.05f, false, "Saturation"},
-    {"post",    "Sharpen",    0.00f, 1.00f, 0.05f, false, "Sharpen"},
-    {"post",    "Vignette",   0.00f, 1.00f, 0.05f, false, "Vignette"},
-    {"atmos",   "Intensity",  0.00f, 4.00f, 0.10f, false, "Atmos intensity"},
-    {"ao",      "Enable",     0.00f, 1.00f, 1.00f, true,  "AO enable"},
-    {"tess",    "MaxLevel",   1.00f, 32.00f, 1.00f, true, "Tess max level"},
-    {"shadows", "Taps",       4.00f, 32.00f, 4.00f, true, "Shadow taps"},
+    {OV_HEAD,  "Fog"},
+    {OV_ONOFF, "Volumetric fog",        "atmos", "Enable",       1, 0, 1, 1},
+    {OV_FLOAT, "Fog strength",          "atmos", "Intensity",    2.5f, 0, 4, 0.1f},
+    {OV_FLOAT, "Extra fog looking down","atmos", "DownDensity",  3, 1, 20, 0.5f},
+    {OV_FLOAT, "Sun shafts",            "atmos", "ShaftContrast",0.5f, 0, 1, 0.05f},
+    {OV_ONOFF, "Fog on fire and water", "fog",   "LateVolume",   1, 0, 1, 1},
+    {OV_FLOAT, "Fog distance (game)",   "fog",   "Distance",     1, 0.25f, 4, 0.05f},
+    {OV_FLOAT, "Fog amount (game)",     "fog",   "Amount",       1, 0, 2, 0.05f},
+    {OV_HEAD,  "Shadows and light"},
+    {OV_FLOAT, "Shadow darkness",       "shadows", "Strength",   0.5f, 0, 1, 0.05f},
+    {OV_FLOAT, "Shadow softness",       "shadows", "Radius",     1.4f, 0.5f, 4, 0.1f},
+    {OV_INT,   "Shadow samples",        "shadows", "Taps",       16, 4, 32, 4},
+    {OV_FLOAT, "Grass shadow darkness", "shadows", "GrassStrength", 0.35f, 0, 1, 0.05f},
+    {OV_ONOFF, "Cool shade, sky light", "light", "Enable",       1, 0, 1, 1},
+    {OV_FLOAT, "Shade colour",          "light", "ShadeCool",    0.22f, 0, 1, 0.02f},
+    {OV_HEAD,  "Contact shading (AO)"},
+    {OV_ONOFF, "Contact shading",       "ao", "Enable",          1, 0, 1, 1},
+    {OV_FLOAT, "Strength",              "ao", "Strength",        0.6f, 0, 1.5f, 0.05f},
+    {OV_FLOAT, "Size",                  "ao", "Radius",          60, 10, 200, 5},
+    {OV_FLOAT, "Wide strength",         "ao", "WideStrength",    1, 0, 2, 0.1f},
+    {OV_HEAD,  "Bounce light (GI)"},
+    {OV_ONOFF, "Bounce light",          "gi", "Enable",          1, 0, 1, 1},
+    {OV_FLOAT, "Strength",              "gi", "Strength",        0.7f, 0, 2, 0.05f},
+    {OV_FLOAT, "Reach",                 "gi", "Radius",          400, 100, 1500, 50},
+    {OV_HEAD,  "Portal and fire light"},
+    {OV_ONOFF, "Glowing things give light", "emit", "Enable",    0, 0, 1, 1},
+    {OV_FLOAT, "Strength",              "emit", "Strength",      2.5f, 0, 6, 0.25f},
+    {OV_FLOAT, "Reach",                 "emit", "Spread",        3, 0.25f, 4, 0.25f},
+    {OV_HEAD,  "Surfaces and water"},
+    {OV_FLOAT, "Surface relief",        "pbr", "DetailStrength", 1, 0, 2, 0.1f},
+    {OV_FLOAT, "Bump strength",         "pbr", "NormalStrength", 1, 0, 2, 0.1f},
+    {OV_FLOAT, "Shine",                 "pbr", "Specular",       0.5f, 0, 1.5f, 0.05f},
+    {OV_ONOFF, "Steady water colour",   "pbr", "WaterStable",    1, 0, 1, 1},
+    {OV_HEAD,  "Picture"},
+    {OV_ONOFF, "Final picture pass",    "post", "Enable",        1, 0, 1, 1},
+    {OV_FLOAT, "Brightness",            "post", "Brightness",    1, 0.5f, 1.5f, 0.02f},
+    {OV_FLOAT, "Contrast",              "post", "Contrast",      1, 0.5f, 1.5f, 0.02f},
+    {OV_FLOAT, "Saturation",            "post", "Saturation",    1, 0, 2, 0.05f},
+    {OV_FLOAT, "Sharpness",             "post", "Sharpen",       0.35f, 0, 1, 0.05f},
+    {OV_FLOAT, "Vignette",              "post", "Vignette",      0, 0, 1, 0.05f},
+    {OV_HEAD,  "Test tools"},
+    {OV_ACT,   "Take comparison pictures", "", "set"},
+    {OV_ACT,   "Record light changes (15 s)", "", "light"},
 };
 static const int OV_NITEMS = (int)(sizeof g_ovItems / sizeof g_ovItems[0]);
 static float g_ovVal[OV_NITEMS];                // current value, mirrors the ini
 static std::string g_ovOrig[OV_NITEMS];         // raw ini text at open ("\x01" = key absent)
 static const char* OV_MISSING = "\x01";
+static bool OvIsSetting(int i) { return g_ovItems[i].type <= OV_ONOFF; }
 
 static int OvParseVk(const char* s) {
     if ((s[0] == 'F' || s[0] == 'f') && isdigit((unsigned char)s[1])) { int n = atoi(s + 1); if (n >= 1 && n <= 24) return 0x70 + n - 1; }
@@ -41,7 +80,7 @@ static int OvParseVk(const char* s) {
 }
 static void LoadOverlayConfig() {
     char ini[MAX_PATH], b[32]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
-    GetPrivateProfileStringA("overlay", "Key", "0", b, sizeof b, ini);
+    GetPrivateProfileStringA("overlay", "Key", "F10", b, sizeof b, ini);
     g_ovVk = OvParseVk(b);
 }
 static std::string OvIniRaw(const OvItem& it) {
@@ -52,10 +91,14 @@ static std::string OvIniRaw(const OvItem& it) {
 static void OvReload(const OvItem& it) {
     if (!strcmp(it.sec, "post")) LoadFXConfig();
     else if (!strcmp(it.sec, "atmos")) LoadAtmosConfig();
+    else if (!strcmp(it.sec, "fog")) LoadFogConfig();
     else if (!strcmp(it.sec, "ao")) LoadAOConfig();
-    else if (!strcmp(it.sec, "tess")) LoadTessConfig();
+    else if (!strcmp(it.sec, "gi")) LoadGIConfig();
+    else if (!strcmp(it.sec, "emit")) LoadEmitConfig();
+    else if (!strcmp(it.sec, "pbr")) LoadPbrConfig();
     else if (!strcmp(it.sec, "shadows")) LoadShadowConfig();
-    g_pbrStamp.clear(); g_tessStamp.clear();
+    else if (!strcmp(it.sec, "light")) LoadLightConfig();
+    PushLiveUniforms();
 }
 static void OvWriteIni(const OvItem& it, const char* text) {
     char ini[MAX_PATH]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
@@ -66,49 +109,56 @@ static void OvSetVal(int i, float v) {
     const OvItem& it = g_ovItems[i];
     if (v < it.lo) v = it.lo;
     if (v > it.hi) v = it.hi;
-    if (it.isInt) v = (float)(int)(v + (v >= 0 ? 0.5f : -0.5f));
+    if (it.type != OV_FLOAT) v = floorf(v + 0.5f);
+    if (v == g_ovVal[i]) return;                 // at the end of the range: nothing to write
     g_ovVal[i] = v;
-    char t[32]; if (it.isInt) snprintf(t, sizeof t, "%d", (int)v); else snprintf(t, sizeof t, "%.2f", v);
+    char t[32]; if (it.type != OV_FLOAT) snprintf(t, sizeof t, "%d", (int)v); else snprintf(t, sizeof t, "%.2f", v);
     OvWriteIni(it, t);
     OvReload(it);
 }
+static void OvMove(int dir) {                    // next row that can be selected; headings are skipped, the ends wrap around
+    int i = g_ovSel; do i = (i + dir + OV_NITEMS) % OV_NITEMS; while (g_ovItems[i].type == OV_HEAD); g_ovSel = i;
+}
 static void OvOpen() {
     for (int i = 0; i < OV_NITEMS; i++) {
-        const OvItem& it = g_ovItems[i];
+        const OvItem& it = g_ovItems[i]; if (!OvIsSetting(i)) continue;
         g_ovOrig[i] = OvIniRaw(it);
-        float v = it.lo;
-        if (g_ovOrig[i] != OV_MISSING) v = (float)atof(g_ovOrig[i].c_str());
-        g_ovVal[i] = v;
+        g_ovVal[i] = g_ovOrig[i] == OV_MISSING || g_ovOrig[i].empty() ? it.def : (float)atof(g_ovOrig[i].c_str());
     }
-    g_ovSel = 0; g_ovOpen = true;
+    if (g_ovItems[g_ovSel].type == OV_HEAD) OvMove(1);
+    g_ovOpen = true;
     logf("[overlay] opened (build %s)", TY_BUILD_ID_A); SessEvent("F10 overlay opened");
 }
 static void OvRevertAndClose() {
     char ini[MAX_PATH]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
     for (int i = 0; i < OV_NITEMS; i++) {
         const OvItem& it = g_ovItems[i];
-        if (OvIniRaw(it) == g_ovOrig[i]) continue;
+        if (!OvIsSetting(i) || OvIniRaw(it) == g_ovOrig[i]) continue;
         WritePrivateProfileStringA(it.sec, it.key, g_ovOrig[i] == OV_MISSING ? NULL : g_ovOrig[i].c_str(), ini);
         OvReload(it);
     }
     g_ovOpen = false; logf("[overlay] discarded");
 }
 static void OvKeep() { g_ovOpen = false; logf("[overlay] kept (written to tyrender.ini)"); }
+static void OvAction(int i) { OvKeep(); if (!strcmp(g_ovItems[i].key, "set")) TestSetStart(); else LightLogStart(); }
 
-// Scale for a game window of this client height: 1 at 900 px, larger on bigger screens (1.6 at 1440p, 2.4 at 4K), capped at 3,
-// and never so large that the panel is taller than the window.
-static float OvScaleFor(int clientH) {
-    float s = clientH / 900.0f;
-    if (s < 1.0f) s = 1.0f;
-    if (s > 3.0f) s = 3.0f;
-    float fit = (clientH - 2 * OV_PAD) / (float)(OV_LINES * OV_LH + 2 * OV_PAD);
-    if (fit < 0.3f) fit = 0.3f;
-    return s < fit ? s : fit;
+// Text size follows the window height (1 at 720 px, 2 at 1440p, 3 at 4K). Rows that do not fit scroll; only a very small or narrow window shrinks the text.
+static float OvScaleFor(int w, int h) {
+    float s = h / 720.0f;
+    if (s > 3.5f) s = 3.5f;
+    float fitW = (w - 2 * OV_PAD) / (float)OV_W, fitH = h / (float)((OV_FIXED + 5) * OV_LH + 4 * OV_PAD);
+    if (s > fitW) s = fitW;
+    if (s > fitH) s = fitH;
+    return s < 0.3f ? 0.3f : s;
+}
+static int OvVisibleRows(float s, int h) {
+    int n = (int)((h / s - 4 * OV_PAD) / OV_LH) - OV_FIXED;
+    return n < 1 ? 1 : n > OV_NITEMS ? OV_NITEMS : n;
 }
 
-// Draws the panel into g_ovPix at scale s: GDI text on black, then alpha from luminance (text) or a dark panel background.
-static void OvRender(float s) {
-    int W = (int)(OV_W * s + 0.5f), H = (int)((OV_LINES * OV_LH + 2 * OV_PAD) * s + 0.5f);
+// Draws the panel into g_ovPix at scale s with GDI, then sets alpha: the background lets a little of the game through, everything drawn on it is solid.
+static void OvRender(float s, int rows) {
+    int W = (int)(OV_W * s + 0.5f), H = (int)(((rows + OV_FIXED) * OV_LH + 2 * OV_PAD) * s + 0.5f);
     if (!g_ovDc) g_ovDc = CreateCompatibleDC(NULL);
     if (!g_ovBmp || W != g_ovW || H != g_ovH) {
         BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); bi.bmiHeader.biWidth = W; bi.bmiHeader.biHeight = H;
@@ -119,42 +169,51 @@ static void OvRender(float s) {
         SelectObject(g_ovDc, nb);                  // the old bitmap is deselected before it is deleted
         if (g_ovBmp) DeleteObject(g_ovBmp);
         g_ovBmp = nb; g_ovPix = pix; g_ovW = W; g_ovH = H;
-        HFONT nf = CreateFontA(-(int)(15 * s + 0.5f), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas");
+        HFONT nf = CreateFontA(-(int)(17 * s + 0.5f), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, "Segoe UI");
+        HFONT nb2 = CreateFontA(-(int)(17 * s + 0.5f), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, "Segoe UI");
         SelectObject(g_ovDc, nf);
         if (g_ovFont) DeleteObject(g_ovFont);
-        g_ovFont = nf;
+        if (g_ovFontB) DeleteObject(g_ovFontB);
+        g_ovFont = nf; g_ovFontB = nb2;
         SetBkMode(g_ovDc, TRANSPARENT);
     }
     if (!g_ovPix) return;
-    auto X = [&]() { return (int)(OV_PAD * s + 0.5f); };
-    auto Y = [&](int row) { return (int)((OV_PAD + row * OV_LH) * s + 0.5f); };   // row 0 = title, rows 1..8 = settings, 9-10 = hints
-    RECT all = {0, 0, g_ovW, g_ovH}; FillRect(g_ovDc, &all, (HBRUSH)GetStockObject(BLACK_BRUSH));
-    char line[160];
-    snprintf(line, sizeof line, "TY overlay  build %s", TY_BUILD_ID_A);
-    SetTextColor(g_ovDc, RGB(200, 200, 210)); TextOutA(g_ovDc, X(), Y(0), line, (int)strlen(line));
-    for (int i = 0; i < OV_NITEMS; i++) {
-        const OvItem& it = g_ovItems[i];
-        if (it.isInt) snprintf(line, sizeof line, "%s %-18s %d", i == g_ovSel ? ">" : " ", it.label, (int)g_ovVal[i]);
-        else snprintf(line, sizeof line, "%s %-18s %.2f", i == g_ovSel ? ">" : " ", it.label, g_ovVal[i]);
-        SetTextColor(g_ovDc, i == g_ovSel ? RGB(255, 220, 80) : RGB(235, 235, 235));
-        TextOutA(g_ovDc, X(), Y(i + 1), line, (int)strlen(line));
+    const COLORREF BG = RGB(16, 17, 22);
+    auto P = [&](float v) { return (int)(v * s + 0.5f); };
+    auto fill = [&](float x0, float y0, float x1, float y1, COLORREF c) { RECT r = {P(x0), P(y0), P(x1), P(y1)}; SetBkColor(g_ovDc, c); ExtTextOutA(g_ovDc, 0, 0, ETO_OPAQUE, &r, "", 0, NULL); SetBkMode(g_ovDc, TRANSPARENT); };
+    auto text = [&](float x0, float x1, float y, COLORREF c, UINT align, const char* t) { RECT r = {P(x0), P(y), P(x1), P(y + OV_LH)}; SetTextColor(g_ovDc, c); DrawTextA(g_ovDc, t, -1, &r, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); };
+    { RECT all = {0, 0, g_ovW, g_ovH}; SetBkColor(g_ovDc, BG); ExtTextOutA(g_ovDc, 0, 0, ETO_OPAQUE, &all, "", 0, NULL); SetBkMode(g_ovDc, TRANSPARENT); }
+    const float L = OV_PAD, R = OV_W - OV_PAD; char line[96];
+    SelectObject(g_ovDc, g_ovFontB); text(L, R, OV_PAD, RGB(255, 190, 90), DT_LEFT, "Graphics settings");
+    SelectObject(g_ovDc, g_ovFont); snprintf(line, sizeof line, "build %s", TY_BUILD_ID_A); text(L, R, OV_PAD, RGB(130, 134, 145), DT_RIGHT, line);
+    if (g_ovSel < g_ovTop) g_ovTop = g_ovSel;
+    if (g_ovTop > 0 && g_ovItems[g_ovTop - 1].type == OV_HEAD && g_ovTop == g_ovSel) g_ovTop--;   // bring the heading along when scrolling up
+    if (g_ovSel >= g_ovTop + rows) g_ovTop = g_ovSel - rows + 1;
+    if (g_ovTop > OV_NITEMS - rows) g_ovTop = OV_NITEMS - rows;
+    if (g_ovTop < 0) g_ovTop = 0;
+    const float y0 = OV_PAD + OV_LH;
+    for (int r = 0; r < rows; r++) {
+        int i = g_ovTop + r; const OvItem& it = g_ovItems[i]; float y = y0 + r * OV_LH; bool sel = i == g_ovSel;
+        if (it.type == OV_HEAD) { SelectObject(g_ovDc, g_ovFontB); text(L, R, y, RGB(150, 200, 255), DT_LEFT, it.label); SelectObject(g_ovDc, g_ovFont); continue; }
+        if (sel) fill(L - 4, y + 1, R - 8, y + OV_LH - 1, RGB(52, 66, 98));
+        COLORREF c = sel ? RGB(255, 255, 255) : RGB(214, 216, 222);
+        text(L + 10, 270, y, c, DT_LEFT, it.label);
+        if (it.type == OV_ACT) { text(270, R - 16, y, sel ? RGB(255, 220, 90) : RGB(150, 154, 165), DT_RIGHT, sel ? "press Enter" : "start"); continue; }
+        if (it.type == OV_ONOFF) { bool on = g_ovVal[i] > 0.5f; text(270, R - 16, y, on ? RGB(120, 220, 130) : RGB(225, 120, 110), DT_RIGHT, on ? "On" : "Off"); continue; }
+        float f = (g_ovVal[i] - it.lo) / (it.hi - it.lo); f = f < 0 ? 0 : f > 1 ? 1 : f;
+        fill(278, y + 10, 408, y + 15, RGB(62, 66, 78)); fill(278, y + 10, 278 + 130 * f, y + 15, sel ? RGB(255, 200, 90) : RGB(150, 160, 185));
+        if (it.type == OV_INT || it.step >= 5) snprintf(line, sizeof line, "%d", (int)(g_ovVal[i] + 0.5f)); else snprintf(line, sizeof line, "%.2f", g_ovVal[i]);
+        text(410, R - 16, y, c, DT_RIGHT, line);
     }
-    snprintf(line, sizeof line, "Up/Down select  Left/Right change");
-    SetTextColor(g_ovDc, RGB(160, 160, 170)); TextOutA(g_ovDc, X(), Y(OV_NITEMS + 1), line, (int)strlen(line));
-    snprintf(line, sizeof line, "Enter keep   Esc / F10 discard");
-    TextOutA(g_ovDc, X(), Y(OV_NITEMS + 2), line, (int)strlen(line));
+    if (rows < OV_NITEMS) {   // scroll bar
+        float h = (float)rows * OV_LH, a = h * g_ovTop / OV_NITEMS, b = h * (g_ovTop + rows) / OV_NITEMS;
+        fill(R - 4, y0, R, y0 + h, RGB(40, 43, 52)); fill(R - 4, y0 + a, R, y0 + b, RGB(130, 136, 150));
+    }
+    const float yh = y0 + rows * OV_LH;
+    text(L, R, yh, RGB(160, 164, 175), DT_LEFT, "Up/Down: choose    Left/Right: change");
+    text(L, R, yh + OV_LH, RGB(160, 164, 175), DT_LEFT, "Enter: keep    Esc: undo all changes");
     GdiFlush();
-    // GDI wrote BGRA with black background. Luminance gives text alpha; un-premultiply so the text keeps full colour.
-    for (int p = 0; p < g_ovW * g_ovH; p++) {
-        unsigned char* px = g_ovPix + p * 4;
-        int lum = px[0] > px[1] ? (px[0] > px[2] ? px[0] : px[2]) : (px[1] > px[2] ? px[1] : px[2]);
-        if (lum > 0) {
-            for (int c = 0; c < 3; c++) px[c] = (unsigned char)(px[c] * 255 / lum);
-            px[3] = (unsigned char)lum;
-        } else {
-            px[0] = 16; px[1] = 16; px[2] = 20; px[3] = 190;
-        }
-    }
+    for (int p = 0; p < g_ovW * g_ovH; p++) { unsigned char* px = g_ovPix + p * 4; px[3] = px[0] == 22 && px[1] == 17 && px[2] == 16 ? 222 : 255; }
 }
 // Log-only GL state dump for the first frames the panel draws (TEST uses it to find what differs before and after a draw).
 typedef void(WINAPI* ov_gi_t)(GLenum, GLint*);
@@ -182,8 +241,9 @@ static void OvDumpState(const char* tag) {
 static void OvDraw(HDC dc) {
     HWND wnd = WindowFromDC(dc); RECT rc;
     if (!wnd || !GetClientRect(wnd, &rc)) return;
-    float s = OvScaleFor(rc.bottom);
-    OvRender(s); if (!g_ovPix) return;
+    if (rc.right <= 0 || rc.bottom <= 0) return;
+    float s = OvScaleFor(rc.right, rc.bottom);
+    OvRender(s, OvVisibleRows(s, rc.bottom)); if (!g_ovPix) return;
     typedef void(WINAPI* wp_t)(GLint, GLint); typedef void(WINAPI* pd_t)(GLsizei, GLsizei, GLenum, GLenum, const void*);
     typedef void(WINAPI* up_t)(GLenum); typedef void(WINAPI* pa_t)(GLbitfield); typedef void(WINAPI* pca_t)(GLbitfield); typedef void(WINAPI* v_t)(void);
     typedef void(WINAPI* gi_t)(GLenum, GLint*); typedef void(WINAPI* fb_t)(GLenum, GLuint); typedef void(WINAPI* en_t)(GLenum);
@@ -251,27 +311,78 @@ static void OvDraw(HDC dc) {
     if (dump) { OvDumpState("after draw"); dumped++; }
 }
 
-// Edge-detected keys, read while the game window is in front. Called once per frame, before the swap.
+// Windows treats F10 (and a lone Alt) as "open the window menu": DefWindowProc then sits in its own menu loop and the game draws nothing until the key is
+// pressed again. The game window has no menu, so both are dropped here. Alt+F4 and Alt+Space keep working. GetAsyncKeyState still sees the key.
+static WNDPROC g_ovOldProc; static bool g_ovWndUni;
+// While the panel is open its keys must not reach the game as well: Esc also opened the pause menu, arrows moved Ty. Only presses are held back, releases
+// always pass, so no key can get stuck. The block ends when the key that closed the panel is up again.
+static volatile bool g_ovBlockKeys;
+static bool OvIsPanelKey(int vk) { return vk == VK_UP || vk == VK_DOWN || vk == VK_LEFT || vk == VK_RIGHT || vk == VK_RETURN || vk == VK_ESCAPE || vk == g_ovVk; }
+static void OvUpdateBlock() {
+    if (g_ovOpen) { g_ovBlockKeys = true; return; }
+    if (!g_ovBlockKeys) return;
+    const int k[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE}; for (int v : k) if (GetAsyncKeyState(v) & 0x8000) return;
+    g_ovBlockKeys = false;
+}
+// the same for a game that polls the keyboard (only the game's own imports are redirected; this DLL still sees the real state)
+static SHORT(WINAPI* o_GetAsyncKeyState)(int); static SHORT(WINAPI* o_GetKeyState)(int); static BOOL(WINAPI* o_GetKeyboardState)(PBYTE);
+static SHORT WINAPI h_GetAsyncKeyState(int vk) { return g_ovBlockKeys && OvIsPanelKey(vk) ? 0 : o_GetAsyncKeyState(vk); }
+static SHORT WINAPI h_GetKeyState(int vk) { return g_ovBlockKeys && OvIsPanelKey(vk) ? 0 : o_GetKeyState(vk); }
+static BOOL WINAPI h_GetKeyboardState(PBYTE s) { BOOL r = o_GetKeyboardState(s); if (r && g_ovBlockKeys) for (int v = 0; v < 256; v++) if (OvIsPanelKey(v)) s[v] = 0; return r; }
+static void OvInstallInput(HMODULE exe) {
+    PatchIAT(exe, "USER32.dll", "GetAsyncKeyState", (void*)h_GetAsyncKeyState, (void**)&o_GetAsyncKeyState);
+    PatchIAT(exe, "USER32.dll", "GetKeyState", (void*)h_GetKeyState, (void**)&o_GetKeyState);
+    PatchIAT(exe, "USER32.dll", "GetKeyboardState", (void*)h_GetKeyboardState, (void**)&o_GetKeyboardState);
+}
+static LRESULT CALLBACK OvWndProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+    if ((m == WM_SYSKEYDOWN || m == WM_SYSKEYUP) && wp == VK_F10) return 0;
+    if (m == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_KEYMENU && lp == 0) return 0;
+    if (g_ovBlockKeys && m == WM_KEYDOWN && OvIsPanelKey((int)wp)) return 0;
+    if (g_ovBlockKeys && m == WM_CHAR && (wp == VK_ESCAPE || wp == VK_RETURN)) return 0;
+    if (g_ovBlockKeys && m == WM_INPUT) {
+        RAWINPUT ri; UINT sz = sizeof ri;
+        if (GetRawInputData((HRAWINPUT)lp, RID_INPUT, &ri, &sz, sizeof(RAWINPUTHEADER)) != (UINT)-1 && ri.header.dwType == RIM_TYPEKEYBOARD && !(ri.data.keyboard.Flags & RI_KEY_BREAK) && OvIsPanelKey(ri.data.keyboard.VKey))
+            return g_ovWndUni ? DefWindowProcW(w, m, wp, lp) : DefWindowProcA(w, m, wp, lp);
+    }
+    return g_ovWndUni ? CallWindowProcW(g_ovOldProc, w, m, wp, lp) : CallWindowProcA(g_ovOldProc, w, m, wp, lp);
+}
+static void OvHookWindow(HWND w) {
+    static HWND done; if (!w || w == done) return;
+    done = w; g_ovWndUni = IsWindowUnicode(w) != 0;
+    WNDPROC cur = (WNDPROC)(g_ovWndUni ? GetWindowLongPtrW(w, GWLP_WNDPROC) : GetWindowLongPtrA(w, GWLP_WNDPROC));
+    if (!cur || cur == OvWndProc) return;
+    g_ovOldProc = cur;                             // set before the switch: a message can arrive in between
+    if (g_ovWndUni) SetWindowLongPtrW(w, GWLP_WNDPROC, (LONG_PTR)OvWndProc); else SetWindowLongPtrA(w, GWLP_WNDPROC, (LONG_PTR)OvWndProc);
+    logf("[overlay] F10 window-menu key blocked");
+}
+
+// Keys are read while the game window is in front, once per frame before the swap. A held arrow key repeats.
 static void OverlayFrame(HDC dc) {
-    if (!g_ovVk) { if (g_ovOpen) OvRevertAndClose(); return; }
-    HWND wnd = WindowFromDC(dc);
-    bool front = wnd && GetForegroundWindow() == wnd;
-    auto edge = [&](int idx, int vk) { bool d = front && (GetAsyncKeyState(vk) & 0x8000) != 0; bool f = d && !g_ovKeyDown[idx]; g_ovKeyDown[idx] = d; return f; };
-    bool tog = false;
-    { bool d = (GetAsyncKeyState(g_ovVk) & 0x8000) != 0; tog = d && !g_ovKeyDown[0]; g_ovKeyDown[0] = d; }
-    bool up = edge(1, VK_UP), dn = edge(2, VK_DOWN), lf = edge(3, VK_LEFT), rt = edge(4, VK_RIGHT), en = edge(5, VK_RETURN), es = edge(6, VK_ESCAPE);
+    if (TestSetBusy()) return;                     // the pictures must not show the panel
+    if (!g_ovVk) { if (g_ovOpen) OvRevertAndClose(); OvUpdateBlock(); return; }
+    HWND wnd = WindowFromDC(dc); OvHookWindow(wnd);
+    bool front = wnd && GetForegroundWindow() == wnd; ULONGLONG now = GetTickCount64();
+    auto edge = [&](int idx, int vk, bool repeat) {
+        bool d = front && (GetAsyncKeyState(vk) & 0x8000) != 0, f = d && !g_ovKeyDown[idx]; g_ovKeyDown[idx] = d;
+        if (f) g_ovKeyNext[idx] = now + 400; else if (d && repeat && now >= g_ovKeyNext[idx]) { g_ovKeyNext[idx] = now + 70; f = true; }
+        return f; };
+    bool tog = edge(0, g_ovVk, false);
+    bool up = edge(1, VK_UP, true), dn = edge(2, VK_DOWN, true), lf = edge(3, VK_LEFT, true), rt = edge(4, VK_RIGHT, true), en = edge(5, VK_RETURN, false), es = edge(6, VK_ESCAPE, false);
     if (!g_ovOpen) { if (tog) OvOpen(); }
     else {
-        if (tog || es) OvRevertAndClose();
-        else if (en) OvKeep();
+        bool act = g_ovItems[g_ovSel].type == OV_ACT;
+        if (es) OvRevertAndClose();
+        else if (en && act) OvAction(g_ovSel);
+        else if (en || tog) OvKeep();
         else {
-            if (up && g_ovSel > 0) g_ovSel--;
-            if (dn && g_ovSel < OV_NITEMS - 1) g_ovSel++;
+            if (up) OvMove(-1);
+            if (dn) OvMove(1);
             const OvItem& it = g_ovItems[g_ovSel];
-            if (lf) OvSetVal(g_ovSel, g_ovVal[g_ovSel] - it.step);
-            if (rt) OvSetVal(g_ovSel, g_ovVal[g_ovSel] + it.step);
+            if (!act && lf) OvSetVal(g_ovSel, g_ovVal[g_ovSel] - it.step);
+            if (!act && rt) OvSetVal(g_ovSel, g_ovVal[g_ovSel] + it.step);
         }
     }
+    OvUpdateBlock();
     if (g_ovOpen) {
         OvDraw(dc);
         static int frames; if (++frames == 1 || frames == 120) logf("[overlay] drawn frame %d (front=%d)", frames, (int)front);

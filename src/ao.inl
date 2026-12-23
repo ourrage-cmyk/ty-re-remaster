@@ -395,7 +395,7 @@ void main() {
 static const char* kComposite = R"(
 in vec2 uv; out vec4 o;
 uniform sampler2D u_ao; uniform sampler2D u_color; uniform vec2 u_halfSize; uniform float u_strength; uniform float u_power; uniform int u_debug; uniform float u_mbScale;
-uniform vec3 u_cam; uniform vec4 u_fogC; uniform float u_atmD; uniform float u_atmF; uniform float u_fogFade; uniform float u_fogPow; uniform float u_fadeS; uniform float u_fadeE;
+uniform vec3 u_cam; uniform vec4 u_fogC; uniform float u_atmD; uniform float u_atmF; uniform float u_atmM; uniform float u_fogFade; uniform float u_fogPow; uniform float u_fadeS; uniform float u_fadeE;
 void main() {
   if (u_debug == 2) { o = texture(u_ao, uv); return; }          // normals were written straight to the AO target
   if (u_debug == 3) { o = vec4(vec3(texture(u_ao, uv).r), 1); return; }
@@ -419,7 +419,7 @@ void main() {
     if (u_fogFade > 0.0) {   // AO acts only on the unfogged part of the pixel: engine fog fraction and the atmosphere's transmittance (same formulas as the fog passes)
       vec3 Wp = WorldPos(uv); float dist = distance(Wp, u_cam);
       float fe = u_fogC.x + clamp((-z - u_fogC.z) * u_fogC.w, 0.0, 1.0) * u_fogC.y;
-      float kd = normalize(Wp - u_cam).y * u_atmF, tau = u_atmD * ((abs(kd) < 1e-6) ? dist : (1.0 - exp(-kd * dist)) / kd);
+      float kd = normalize(Wp - u_cam).y * u_atmF, tau = u_atmD * ((abs(kd) < 1e-6) ? dist : (1.0 - exp(-kd * dist)) / kd); tau = min(tau, u_atmD * dist * u_atmM);
       float k = clamp(1.0 - fe, 0.0, 1.0) * exp(-clamp(tau, 0.0, 20.0));
       ao = mix(1.0, ao, mix(1.0, pow(k, u_fogPow), u_fogFade));   // FogFadePower > 1: AO fades out faster than the fog thickens (dark blobs on fogged trees)
     }
@@ -456,7 +456,7 @@ static GLuint CompileProg(const char* name, const char* vs, const char* fs1, con
     return p;
 }
 
-static void AtmosFogParams(float* dens0, float* falloff);   // defined in gpuprof.inl (reads atmos.inl globals)
+static float AtmosDownMax(); static void AtmosFogParams(float* dens0, float* falloff);   // defined in gpuprof.inl (reads atmos.inl globals)
 // ---------------------------------------------------------------- resources
 static struct {
     bool init, failed; int w, h;
@@ -697,7 +697,7 @@ static void RunAO(GLuint depthTex, int w, int h) {
     { typedef void(WINAPI* glUniform3f_t)(GLint, GLfloat, GLfloat, GLfloat); static glUniform3f_t u3c = (glUniform3f_t)GLProc("glUniform3f");
       u3c(o_glGetUniformLocation(ao.progComp, "u_cam"), cam[0], cam[1], cam[2]);
       gx.Uniform4f(o_glGetUniformLocation(ao.progComp, "u_fogC"), g_fogC[0], g_fogC[1], g_fogC[2], g_fogC[3]);
-      float ad, af; AtmosFogParams(&ad, &af); U1f(ao.progComp, "u_atmD", ad); U1f(ao.progComp, "u_atmF", af);
+      float ad, af; AtmosFogParams(&ad, &af); U1f(ao.progComp, "u_atmD", ad); U1f(ao.progComp, "u_atmF", af); U1f(ao.progComp, "u_atmM", AtmosDownMax());
       U1f(ao.progComp, "u_fogPow", g_aoFogPow); U1f(ao.progComp, "u_fogFade", g_haveFogC ? g_aoFogFade : (ad > 0 ? g_aoFogFade : 0.0f)); }
     U1f(ao.progComp, "u_fadeS", g_aoFadeS); U1f(ao.progComp, "u_fadeE", g_aoFadeE);
     U1f(ao.progComp, "u_strength", g_aoStrength); U1f(ao.progComp, "u_power", g_aoPower); U1i(ao.progComp, "u_debug", g_aoDebug); U1f(ao.progComp, "u_mbScale", g_aoMB);

@@ -99,6 +99,7 @@ static void ShotCapture(HDC dc, const char* label) {
 // Push the current relief/PBR values straight to every known program. The pushes otherwise run only from glUseProgram, so a
 // program that stays bound across the flip would keep the old values.
 static void ApplyShadowStrength(GLuint p);   // tyrender.cpp
+static bool TestSetBusy();                   // testset.inl
 static void ABRepush() {
     std::vector<GLuint> progs;
     for (auto& kv : g_pbrLocs) progs.push_back(kv.first);
@@ -109,7 +110,7 @@ static void ABRepush() {
 // Once per frame, after the frame is drawn and before SwapBuffers.
 static void ABShotFrame(HDC dc) {
     if (g_shotTitleUntil && GetTickCount64() > g_shotTitleUntil && g_shotWnd) { SetWindowTextA(g_shotWnd, g_shotTitle); g_shotTitleUntil = 0; }
-    if (!g_shotVk) return;
+    if (!g_shotVk || TestSetBusy()) return;
     if (g_shotPhase == 0) {
         bool down = (GetAsyncKeyState(g_shotVk) & 0x8000) != 0; bool fire = down && !g_shotDown; g_shotDown = down;
         if (!fire) return;

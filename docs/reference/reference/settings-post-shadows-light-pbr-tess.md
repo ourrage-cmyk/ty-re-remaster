@@ -147,6 +147,7 @@ Every key in the code appears in exactly one table on the four settings pages (2
 | `Enable` (int 0/1) | `1` (tex.inl:67) | not in file | - | Restart (startup only) | Texture-name tagging on or off (tex.inl:67). Read only at startup in LoadTexTags. |
 | `Debug` (int 0/1) | `0` (tex.inl:67) | not in file | - | Restart (startup only) | Texture debug logging (tex.inl:67; inferred from name). |
 | `LogUnknown` (int 0/1) | `0` (tex.inl:68) | not in file | - | Restart (startup only) | 1 = log texture names with no tag (tex.inl:68; plan item N-27). |
+| `UseLog` (int 0/1) | `0` (tex.inl) | not in file | - | Restart (startup only) | 1 = write `tyrender\texture_use.csv`, how the game draws each texture (texuse.inl) |
 | `SkinnedByTag` (int 0/1) | `1` (tex.inl:70) | not in file | - | Restart (startup only) | Skinned shaders get the detail code too; the tags switch it per draw (tex.inl:70 comment). |
 
 | Key (type, range) | Code default (file:line) | Shipped `src/default_tyrender.ini` | Launcher and presets | Live or restart | Effect |

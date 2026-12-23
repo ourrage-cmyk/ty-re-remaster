@@ -188,7 +188,7 @@ Files it replaces are backed up in `tyrender\backup`. Your existing `tyrender.in
 
 1. Download `TYLauncher.exe` from the release.
 2. Put it in the game folder, next to `TY.exe`.
-3. Run `TYLauncher.exe`, pick a preset (Medium is the recommended one) and press **Play with HD renderer**.
+3. Run `TYLauncher.exe`, pick a preset (Medium is the recommended one) and press **Play**.
    The first start installs the renderer files next to it. The first Play creates `TY_tyrender.exe`, a copy of `TY.exe` that loads `tyrender.dll`. `TY.exe` itself is never changed.
 4. Keep the launcher open to move the sliders. Most of them apply live.
 5. Optional: **Steam setup** copies a launch option. Paste it into Steam > TY the Tasmanian Tiger > Properties > General > Launch options, and Steam's Play button will start the mod.
@@ -222,7 +222,7 @@ Ty's still got a few rough edges. Here they are, straight from playtests. Where 
 - **Trails:** TAA can leave a faint trail on fast animation.
 - **Low-resolution textures:** relief comes from the texture's own colour, so it is weaker on low-resolution textures.
 - **Shimmer:** shimmer during fast camera moves has not been measured formally.
-- **F10 overlay:** the in-game settings overlay broke geometry in an earlier playtest. `main` now defaults to `[overlay] Key=F10`, but on some builds F10 did nothing, because an existing `tyrender.ini` keeps its old `Key=0`. Set `Key=F10` yourself. It is still untested in a level (#79).
+- **F10 settings panel:** if F10 does nothing, an older `tyrender.ini` still has `[overlay] Key=0`. Set `Key=F10`. The panel was rewritten after v0.3.6 beta 3 and is not yet tested in a level (#12, #79).
 - **Game version:** built against the 2020-04-04 `TY.exe`. Other game versions are untested.
 - **Reference:** the full settings, shader, pass-order and troubleshooting reference is in [docs/reference/](docs/reference/README.md).
 
@@ -232,7 +232,7 @@ Hit a glitch? Ta for reporting it. Send the newest `TYHD_report_` file from `tyr
 
 ## Reporting a bug
 
-Every time you press Play with the HD renderer, the mod writes a short report file next to the game: `tyrender\logs\TYHD_report_<time>_<build>.txt`. Press **Report a problem / open logs folder** in the launcher's Advanced tab to open that folder.
+Every time you press Play, the mod writes a short report file next to the game: `tyrender\logs\TYHD_report_<time>_<build>.txt`. Press **Open bug report folder** on the launcher's Tools tab to open that folder.
 
 To report a problem, send:
 

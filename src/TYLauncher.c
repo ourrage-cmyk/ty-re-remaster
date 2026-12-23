@@ -19,7 +19,7 @@ static int g_wait;
 
 // ------------------------------------------------------------ starting the game
 #include "build_id.h"   // TY_BUILD_ID, written by build.ps1
-#define TY_VERSION L"v0.3.5-rc"
+#define TY_VERSION L"v0.3.7-dev"
 #define TY_WINDOW_TITLE L"TY HD Renderer " TY_VERSION L"  build " TY_BUILD_ID
 static void Fail(const wchar_t* what) { wchar_t m[600]; swprintf(m, 600, L"%ls (error %lu)", what, GetLastError()); MessageBoxW(NULL, m, L"TYLauncher", MB_ICONERROR); }
 // ------------------------------------------------------------ embedded payload (tyrender.dll + default ini)
@@ -62,9 +62,9 @@ static int StartGame(int inject) {
         if (GetFileAttributesW(dll) == INVALID_FILE_ATTRIBUTES) { TerminateProcess(pi.hProcess, 1); Fail(L"tyrender.dll not found next to TYLauncher.exe"); return 1; }
         SIZE_T n = (wcslen(dll) + 1) * sizeof(wchar_t);
         void* mem = VirtualAllocEx(pi.hProcess, NULL, n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        if (!mem || !WriteProcessMemory(pi.hProcess, mem, dll, n, NULL)) { TerminateProcess(pi.hProcess, 1); Fail(L"Could not inject (use the Patch button instead)"); return 1; }
+        if (!mem || !WriteProcessMemory(pi.hProcess, mem, dll, n, NULL)) { TerminateProcess(pi.hProcess, 1); Fail(L"Could not inject "); return 1; }
         HANDLE th = CreateRemoteThread(pi.hProcess, NULL, 0, (LPTHREAD_START_ROUTINE)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "LoadLibraryW"), mem, 0, NULL);
-        if (!th) { TerminateProcess(pi.hProcess, 1); Fail(L"CreateRemoteThread failed (use the Patch button instead)"); return 1; }
+        if (!th) { TerminateProcess(pi.hProcess, 1); Fail(L"CreateRemoteThread failed "); return 1; }
         WaitForSingleObject(th, 30000); DWORD mod = 0; GetExitCodeThread(th, &mod); CloseHandle(th); VirtualFreeEx(pi.hProcess, mem, 0, MEM_RELEASE);
         if (!mod) { TerminateProcess(pi.hProcess, 1); Fail(L"tyrender.dll failed to load"); return 1; }
         ResumeThread(pi.hThread);

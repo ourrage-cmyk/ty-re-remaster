@@ -2,6 +2,36 @@
 
 Builds are identified by the git commit in the launcher title bar. "Untested" means not yet played by the owner.
 
+## Unreleased (after v0.3.6 beta 3)
+
+Checked in a small stand-in program that runs the real renderer in the cloud, not yet in the game. Every item needs the owner's playtest.
+
+Fixed
+- **Fire, water, glow and leaf cards ignore the fog** (#4, #115, #82): the game draws them after the fog pass. They now take the same fog as what is behind them (`[fog] LateVolume=1`). The older boost keys could not work, because the game's own fog is zero before its start distance; they are now neutral and only used with `LateVolume=0`.
+- **Fog too heavy looking down**: density below the camera is capped (`[atmos] DownDensity=3.0`; it could reach 20 times).
+- **Hard water edge from above** (#104, part of #5): `[atmos] WaterFog` thickened the fog a second time over water and over characters, with a hard edge. Default is now 0.
+- **Crash in the main menu, missing grass, very likely Ty drawn as shards**: the game listed the variables this mod adds to its shaders, did not know them and used them anyway, reading and writing outside its own data. They are now hidden from the game. On the PC: 4 crashes in 78 starts without the fix, none in 43 with it.
+- **Exploded characters, second cause**: when the game deletes a shader and the driver hands out its number again, the renderer applied the old shader's state to the new one, so a character could be drawn with a world shader. Reproduced and fixed in the stand-in. Logged as `[ids]`.
+- **Portal and fire light** (#9, #84, #100): light from things drawn late was thrown away, glowed white instead of in its own colour, and included the invisible border of glow textures. Now in the right colour and tinted by the surface it falls on. `[emit] Enable` is still 0 by default; switch it on in F10 or the launcher.
+- **F10 froze the game**: Windows took F10 as its window-menu key and the game drew nothing until the next key press. The key no longer reaches Windows. Seen on the PC, reproduced and fixed in the stand-in.
+- **Dark line on cliff corners** (#103): it came from the contact shadows, which shaded surfaces turned away from the sun. They now only act on sun-facing surfaces inside the shadow maps (outside them every surface counted as sunlit, which darkened whole rock faces), skip everything beyond their range, and do less work per pixel.
+- **Esc in the F10 panel opened the pause menu**, and the arrows moved Ty: the game no longer sees the panel's keys while it is open.
+- **Portal and fire light work in the game**, still off by default: textures of large levels no longer lose their names (the portal had), the 16 light slots go to lights that are visible, and the glow no longer piles up from frame to frame. Cost 0.1 to 0.35 ms, was 4 to 5. Strength 2.5 and Spread 3 so the ground is visibly lit.
+- Portal light can no longer burn out to white, and one bad pixel can no longer spread into a block.
+- Nine shadow-only shaders logged a failed fog rewrite (AMD: `finalColor` undeclared). They have no colour to fog and are now left alone; nothing was visibly wrong.
+- **Portal light flooded the sky**: the sky and the levels' reflection maps are tagged emissive, so with portal light on they acted as lamps and, being the largest, pushed the real ones out. They no longer light anything (`[emit] SkipNames`). Suspected cause of the coloured glow seen on the PC; not yet re-checked there.
+- **#134 did not compile** (missing forward declarations). Its changes are included here.
+- Changing settings in a running game now reaches every shader (shadow strength and light did not); `[shadows] MapScale` is only read at start; `snap.req` names are cleaned, and it includes the F10 panel when that is open. With portal light on, the log names every texture that throws light.
+
+Added
+- **Launcher: "Turn them off"** next to the warning about the game's own MSAA and SSAO. Measured on the owner's PC (2560x1440, RX 7600 XT): 31.3 ms per frame with both on, 16.7 ms with both off, all mod effects on. Only pressed by the player; the first original settings.ini is kept.
+- **Textures sorted by the game's own drawing**: textures missing from the list light their surroundings when the game draws them additively (`[emit] AutoUntagged=1`, off by default because water splashes flooded the picture). `[tex] UseLog=1` writes `tyrender\texture_use.csv`: how the game draws every texture next to its tags. Off by default.
+
+Changed
+- **F10 panel** (#12, #79): 34 settings in seven groups, scrolls, larger text, On/Off switches, hold to repeat. Missing keys show the real default instead of the lowest value. Enter or F10 keeps the changes, Esc undoes them.
+- **Test tools in F10**: "Take comparison pictures" saves 12 pictures with one effect changed in each; "Record light changes" logs 15 seconds of picture colour next to the light values. Both go to `Screenshots\test_<time>\`. Meant for the cliff line (#103) and the slow brightness ramp (#5).
+- **Launcher**: short texts, one line of help, plain names, a smaller window, and a switch for portal and fire light. It re-reads the settings when it comes to the front, so it no longer overwrites changes made in F10.
+
 ## Unreleased (main after v0.3.5, up to 4a2ef95)
 
 - Launcher: simpler default window (quality presets, one performance readout, Play, and a Customise button). The controls moved into tabs (Effects, Light & shadow, Air & fog, Picture, Advanced); every setting is still there.

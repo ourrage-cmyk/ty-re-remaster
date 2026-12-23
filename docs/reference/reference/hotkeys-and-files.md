@@ -16,12 +16,12 @@ Conventions used here:
 
 | Key | When | Setting | Action | Code |
 |---|---|---|---|---|
-| F10 (shipped) | Game running | `[overlay] Key`, code default 0 (off) | Opens and closes the settings panel. Works without window focus. | `src/overlay.inl:239` |
+| F10 (shipped) | Game running | `[overlay] Key`, code default F10 | Opens and closes the settings panel. Works without window focus. | `src/overlay.inl:239` |
 | Up / Down | Panel open | none | Select a row. Works only while the game window has focus. | `src/overlay.inl:246-247` |
 | Left / Right | Panel open | none | Change the selected value by its step. Writes `tyrender.ini` at once. | `src/overlay.inl:249-250` |
 | Enter | Panel open | none | Keep the values and close. | `src/overlay.inl:244`, `95` |
 | Esc | Panel open | none | Discard changes and close. | `src/overlay.inl:243` |
-| F10 | Panel open | as above | Discard and close (same as Esc). | `src/overlay.inl:243` |
+| F10, Enter | Panel open | as above | Keep the changes and close. Esc undoes them. On a test tool row Enter starts it. | `src/overlay.inl`, `src/testset.inl` |
 | F11 (shipped and code default) | Game window in front | `[shots] Key` | Writes two screenshots: one with the renderer's extras on, one with them off. | `src/abshot.inl:8`, `22`, `114-116` |
 
 Rules for key values in `tyrender.ini`:

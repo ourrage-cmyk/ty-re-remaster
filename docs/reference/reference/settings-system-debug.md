@@ -103,7 +103,7 @@ Not applicable to the switches above, except that `DumpShaders=1` writes a file 
 ## Limits
 
 - `ForceFallback` and the debug views are for tests. Several of them change shader text, so they need a restart to take full effect (see the live or restart column).
-- The `[clash]` check only warns. It never edits the game's `settings.ini`.
+- The `[clash]` check only warns. The DLL never edits the game's `settings.ini`; the launcher does when the player presses "Turn them off".
 
 ## Discrepancies
 

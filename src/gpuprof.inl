@@ -45,6 +45,7 @@ static void GProfNextFrame() {
 }
 
 // Fog coordination for AO: base density and height falloff exactly as RunAtmos feeds the froxel/raymarch (density relative to camera height).
+static float AtmosDownMax() { return g_atDownMax; }
 static void AtmosFogParams(float* dens0, float* falloff) {
     *dens0 = g_atEnable ? g_atDensity * g_atIntensity * g_atFogMul * g_fogAmount / fmaxf(g_fogDistance, 0.05f) : 0.0f; *falloff = g_atFalloff;
 }

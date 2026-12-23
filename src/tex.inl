@@ -9,7 +9,8 @@
 #include <mutex>
 #include <algorithm>
 #include "tex_tags.inc"
-enum { TF_KNOWN = 1, TF_EMISSIVE = 2, TF_TRANSPARENT = 4, TF_CHARACTER = 8, TF_DECAL = 16, TF_WATER = 32 };   // TF_DECAL: named in ini [decal] Names (not a CSV tag). TF_WATER: file name contains "water" (ini [fog] WaterBoost)
+enum { TF_KNOWN = 1, TF_EMISSIVE = 2, TF_TRANSPARENT = 4, TF_CHARACTER = 8, TF_DECAL = 16, TF_WATER = 32, TF_NOLIGHT = 64 };   // TF_DECAL: named in ini [decal] Names (not a CSV tag). TF_WATER: file name contains "water" (ini [fog] WaterBoost). TF_NOLIGHT: glows but is no light source (ini [emit] SkipNames)
+static int g_texUseLog;   // [tex] UseLog, texuse.inl
 static int g_texEnable = 1, g_texDebug = 0, g_texSkinTags = 1, g_texLogUnknown = 0;   // g_texLogUnknown: ini [tex] LogUnknown (default 0): draws per untagged texture, by name, every 600 frames
 static const GLuint kTexProgs = 8192;
 static GLint g_progTyTexLoc[kTexProgs]; static float g_progTyTexLast[kTexProgs];   // per program: tyTex uniform location, last value (g_progDiffUnit = albedo sampler unit, in tyrender.cpp)
@@ -19,6 +20,7 @@ static int g_spillLog = 0; static std::unordered_map<GLuint, unsigned> g_spillCn
 // ini [decal] (#8 footprint glow): Clamp=0 (default off) caps the luminance of decal draws at Max; Names = file names that count as decals.
 // Per program: tyDecal uniform (1 = decal draw), set per draw from the bound albedo flags (TexDrawPrep).
 static int g_decalClamp = 0; static float g_decalMax = 0.9f; static std::vector<std::string> g_decalNames;
+static std::vector<std::string> g_noLightNames;
 static std::vector<std::string> g_waterNames;   // [fog] WaterNames: lowercase substrings that also count as water (TF_WATER)
 static GLint g_progTyDecalLoc[kTexProgs]; static float g_progTyDecalLast[kTexProgs];
 static std::mutex g_texMu; static std::unordered_map<GLuint, std::string> g_texInfo;   // debug: id -> "name WxH"
@@ -66,6 +68,7 @@ static void LoadTexTags() {
     char ini[MAX_PATH]; snprintf(ini, sizeof ini, "%styrender.ini", g_dir);
     g_texEnable = GetPrivateProfileIntA("tex", "Enable", 1, ini); g_texDebug = GetPrivateProfileIntA("tex", "Debug", 0, ini);
     g_texLogUnknown = g_texEnable && GetPrivateProfileIntA("tex", "LogUnknown", 0, ini);
+    g_texUseLog = g_texEnable && GetPrivateProfileIntA("tex", "UseLog", 0, ini);
     g_spillLog = g_texEnable && GetPrivateProfileIntA("spill", "LogEmitters", 0, ini);   // #9 step 1: log additive draws per texture (every 600 frames)
     g_texSkinTags = g_texEnable && GetPrivateProfileIntA("tex", "SkinnedByTag", 1, ini);   // skinned shaders get the detail code too; tags switch it per draw
     for (unsigned i = 0; i < kTexProgs; i++) g_progTyTexLoc[i] = g_progTyWaterLoc[i] = g_progTyDecalLoc[i] = -1;
@@ -73,7 +76,12 @@ static void LoadTexTags() {
     char dv[32]; GetPrivateProfileStringA("decal", "Max", "0.9", dv, sizeof dv, ini); g_decalMax = (float)atof(dv);
     char dn[512]; GetPrivateProfileStringA("decal", "Names", "ty_footprint.dds,ty_footprint2.dds", dn, sizeof dn, ini);
     g_decalNames.clear(); for (char* t = strtok(dn, ","); t; t = strtok(nullptr, ",")) { std::string x = TexBase(t); while (!x.empty() && x.back() == ' ') x.pop_back(); if (!x.empty()) g_decalNames.push_back(x); }
+    // [emit] SkipNames: name parts of textures that are tagged emissive but must not light their surroundings: the sky (it fills the screen, wins the ranking by
+    // area and floods the picture) and the levels' reflection maps (a shine laid over whole walls, not a lamp).
+    g_noLightNames.clear(); { char sn[512]; GetPrivateProfileStringA("emit", "SkipNames", "clouds,stars,skydome,_env,env_,env2.,_refl", sn, sizeof sn, ini);
+      for (char* t = strtok(sn, ","); t; t = strtok(nullptr, ",")) { std::string x = TexBase(t); while (!x.empty() && x.front() == ' ') x.erase(0, 1); while (!x.empty() && x.back() == ' ') x.pop_back(); if (!x.empty()) g_noLightNames.push_back(x); } }
     // [fog] WaterNames (default empty): extra file-name substrings that get TF_WATER, so WaterBoost also fogs them (e.g. lily pads). Empty = only names containing "water".
+    g_fogDiag = GetPrivateProfileIntA("fog", "Diag", 0, ini);   // debug: 1 = [fogdiag2] and [shadows] patch lines in tyrender.log
     g_waterNames.clear(); { char wn[512]; GetPrivateProfileStringA("fog", "WaterNames", "", wn, sizeof wn, ini);
       for (char* t = strtok(wn, ","); t; t = strtok(nullptr, ",")) { std::string x = t; while (!x.empty() && x.front() == ' ') x.erase(0, 1); while (!x.empty() && x.back() == ' ') x.pop_back(); for (auto& c : x) c = (char)tolower((unsigned char)c); if (!x.empty()) g_waterNames.push_back(x); } }
     if (!g_texFlagArr) g_texFlagArr = (uint8_t*)calloc(kTexArr, 1);
@@ -105,7 +113,10 @@ static void LoadTexTags() {
 struct TexHandle { HANDLE h; int kind; std::string name; uint64_t pos; };   // kind 1 = Data_PC.rkv, 2 = loose .dds
 static std::vector<TexHandle> g_texHandles;
 struct TexRead { const BYTE* b; size_t n; const char* name; };
-static TexRead g_texRing[8192]; static unsigned g_texRingW;
+// The game reads HD-sized blocks (up to 64 MB) from Data_PC.rkv at the offset of one small texture, so one read overlaps up to 851 entries, and it reads a whole
+// level before it uploads the first texture: 11749 entries for Rainbow Cliffs. With 8192 the first 55 textures (portal_01.dds, fx_091.dds, ...) had lost their name.
+static const unsigned kTexRing = 65536;   // power of two
+static TexRead g_texRing[kTexRing]; static unsigned g_texRingW;
 typedef HANDLE(WINAPI* CreateFileW_t)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 typedef BOOL(WINAPI* CloseHandle_t)(HANDLE);
 typedef BOOL(WINAPI* SetFilePointerEx_t)(HANDLE, LARGE_INTEGER, PLARGE_INTEGER, DWORD);
@@ -137,7 +148,7 @@ static BOOL WINAPI h_SetFilePointerEx(HANDLE h, LARGE_INTEGER d, PLARGE_INTEGER 
     }
     return r;
 }
-static void TexRingAdd(const BYTE* b, size_t n, const char* name) { TexRead& e = g_texRing[g_texRingW++ & 8191]; e.b = b; e.n = n; e.name = name; }
+static void TexRingAdd(const BYTE* b, size_t n, const char* name) { TexRead& e = g_texRing[g_texRingW++ & (kTexRing - 1)]; e.b = b; e.n = n; e.name = name; }
 static const char* TexNameOfEntry(unsigned idx) { return kTagNames[idx].n; }
 static BOOL WINAPI h_ReadFile(HANDLE h, LPVOID buf, DWORD n, LPDWORD got, LPOVERLAPPED ov) {
     if (g_texHandles.empty()) return o_ReadFile(h, buf, n, got, ov);
@@ -177,20 +188,21 @@ static void TexOnUpload(GLuint id, int lvl, GLenum ifmt, int w, int h, const voi
     const char* nm = nullptr;
     { std::lock_guard<std::mutex> lk(g_texMu);
       const BYTE* p = (const BYTE*)px;
-      for (unsigned i = 0; i < 8192; i++) { const TexRead& e = g_texRing[(g_texRingW - 1 - i) & 8191]; if (!e.name) break; if (p >= e.b && p < e.b + e.n) { nm = e.name; break; } } }
+      for (unsigned i = 0; i < kTexRing; i++) { const TexRead& e = g_texRing[(g_texRingW - 1 - i) & (kTexRing - 1)]; if (!e.name) break; if (p >= e.b && p < e.b + e.n) { nm = e.name; break; } } }
     uint8_t fl = 0;
     if (!nm && g_texDebug && bytes > 0) {   // diagnose: nearest earlier ring buffer and the last 3 reads
         std::lock_guard<std::mutex> lk(g_texMu); const BYTE* p = (const BYTE*)px; const TexRead* best = nullptr;
-        for (unsigned i = 0; i < 8192; i++) { const TexRead& e = g_texRing[(g_texRingW - 1 - i) & 8191]; if (!e.name) break; if (e.b <= p && (!best || e.b > best->b)) best = &e; }
+        for (unsigned i = 0; i < kTexRing; i++) { const TexRead& e = g_texRing[(g_texRingW - 1 - i) & (kTexRing - 1)]; if (!e.name) break; if (e.b <= p && (!best || e.b > best->b)) best = &e; }
         logf("[tex] MISS id=%u px=%p nearest=%p+%u %s ringW=%u", id, px, best ? best->b : nullptr, best ? (unsigned)best->n : 0, best ? best->name : "-", g_texRingW);
     }
     if (nm) { g_texNamed++; auto it = g_tagByName.find(nm); if (it != g_tagByName.end()) { fl = it->second; if (fl & TF_KNOWN) g_texTagged++; }
         if (g_decalClamp && std::find(g_decalNames.begin(), g_decalNames.end(), std::string(nm)) != g_decalNames.end()) fl |= TF_DECAL;
         std::string low = nm; for (auto& c : low) c = (char)tolower((unsigned char)c);
         if (low.find("water") != std::string::npos) fl |= TF_WATER;
-        for (const std::string& wn : g_waterNames) if (low.find(wn) != std::string::npos) { fl |= TF_WATER; break; } }
+        for (const std::string& wn : g_waterNames) if (low.find(wn) != std::string::npos) { fl |= TF_WATER; break; }
+        for (const std::string& sn : g_noLightNames) if (low.find(sn) != std::string::npos) { fl |= TF_NOLIGHT; break; } }
     g_texFlagArr[id] = fl; g_texClassArr[id] = MatClassOfFlags(fl);
-    if ((g_spillLog || g_texLogUnknown) && nm) g_texNameById[id] = nm;
+    if (nm) g_texNameById[id] = nm; else g_texNameById.erase(id);
     if (g_texDebug) { char b[160]; snprintf(b, sizeof b, "%s %dx%d ifmt=%#x", nm ? nm : "?", w, h, ifmt); g_texInfo[id] = b; }
     if (g_texDebug && g_texUploads < 500) logf("[tex] upload id=%u %dx%d ifmt=%#x bytes=%d px=%p name=%s flags=%u", id, w, h, ifmt, bytes, px, nm ? nm : "?", fl);
 }
