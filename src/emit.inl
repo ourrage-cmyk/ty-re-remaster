@@ -4,14 +4,14 @@
 // splat is depth-tested against the scene (an emitter behind a wall does not light the other side). The splat outputs the albedo (the fragment colour
 // captured before lighting, through the tyEmit uniform), not the lit colour. Once per frame, after GI and before atmos, the buffer is blurred and
 // added to FB0 scaled by [emit] Strength.
-// ini [emit]: Enable=0 (default: none of this runs), Strength=1.0 (composite gain), Radius=12 (blur step in half-res texels, all emitters share it),
-//             Spread=1.0 (scales the blur step; 1 = unchanged), Compensate=0 (1: composite gain x Spread^2, restores the peak a wider blur dilutes)
+// ini [emit]: Enable=0 (default: none of this runs), Strength=2.5 (composite gain), Radius=12 (blur step in half-res texels, all emitters share it),
+//             Spread=3.0 (scales the blur step; 1 = unchanged), Compensate=0 (1: composite gain x Spread^2, restores the peak a wider blur dilutes)
 //             MaxEmitters=16 (cap on splatted emitter draws per frame; the first N in draw order, NOT ranked by screen area or distance yet).
 // Known limits: an emitter whose shader could not be rewritten (no tyEmit uniform) is not splatted. Lit emitters output their albedo captured before
 // the light multiply, which is only the albedo when the stock light line is present.
 #include <cstdio>
 
-static int g_emitEnable = 0, g_emitMax = 16, g_emitComp = 0, g_emitAuto = 0; static float g_emitStrength = 1.0f, g_emitRadius = 12.0f, g_emitSpread = 1.0f;
+static int g_emitEnable = 0, g_emitMax = 16, g_emitComp = 0, g_emitAuto = 0; static float g_emitStrength = 2.5f, g_emitRadius = 12.0f, g_emitSpread = 3.0f;
 static GLuint g_emitFbo, g_emitVao, g_emitTex[2], g_emitProgBlur, g_emitProgComp, g_emitProgDepth; static int g_emitW, g_emitH; static bool g_emitInitFail;
 static GLuint g_emitDepthFull, g_emitDepthHalf; static int g_emitFullW, g_emitFullH;   // full-res copy of the scene depth; half-res depth of the emission buffer
 static unsigned g_emitFrame, g_emitCount, g_emitComposed; static bool g_emitCleared, g_emitActive;
