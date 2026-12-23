@@ -35,29 +35,13 @@ enum { SURF_ANY, SURF_WOOD, SURF_WALL, SURF_GROUND }; static uint8_t* g_texSurfA
 static uint8_t SurfaceOfName(const std::string& n) {
     auto has = [&](std::initializer_list<const char*> l) { for (const char* w : l) if (n.find(w) != std::string::npos) return true; return false; };
     // names that say nothing, sorted by looking at them in the game (2026-12-23)
-    if (has({"ty0101_01", "ty0101_02", "ty0101_03", "ty0101_04", "ty0101_13"})) return SURF_WOOD;
-    if (has({"ty_z2_003", "ty_z2_011", "ty_z2_012", "ty_z2_014", "ty_z2_046", "ty_z1_025"})) return SURF_GROUND;
-    if (has({"ty_z2_009", "ty_z2_016", "ty_z1_46"})) return SURF_WALL;
+    if (has({"ty0101_01", "ty0101_02", "ty0101_03", "ty0101_04", "ty0101_13", "ty_z1_011", "ty_z1_012", "ty_z1_27", "ty_z1_34", "prop_common_counter"})) return SURF_WOOD;
+    if (has({"ty_z2_003", "ty_z2_011", "ty_z2_012", "ty_z2_014", "ty_z2_046", "ty_z1_025", "ty_z1_58", "ty_z1_env_002", "ty_z1_env_003", "dessert01"})) return SURF_GROUND;
+    if (has({"ty_z2_009", "ty_z2_016", "ty_z1_46", "ty_z1_env_004", "prop_z1_concrete"})) return SURF_WALL;
     if (has({"wood", "plank", "bark", "trunk", "fence", "crate", "bridge", "timber"}) || (has({"log"}) && !has({"logo"}))) return SURF_WOOD;
     if (has({"wall", "cliff"}) && !has({"to_ground"})) return SURF_WALL;
     if (has({"grnd", "ground", "dirt", "sand", "grass", "floor", "gravel", "pebble", "mud", "snow", "path"})) return SURF_GROUND;
     return SURF_ANY;
-}
-// For names that say nothing: how strongly the pattern runs in one direction, 0 (grit, pebbles) to 1 (stripes). Wood grain, planks and rock layers run one way
-// and take strong bump well. Read from the compressed blocks of the largest level, 256 of them at most, once per texture.
-static float g_texGrainMin = 0.45f;   // ini [pbr] GrainMin
-static float TexGrain(GLenum ifmt, int w, int h, const void* px, int bytes) {
-    int bs = (ifmt == 0x83F0 || ifmt == 0x83F1) ? 8 : (ifmt == 0x83F2 || ifmt == 0x83F3) ? 16 : 0; int n = ((w + 3) / 4) * ((h + 3) / 4);
-    if (!bs || w < 32 || h < 32 || !px || bytes < n * bs) return -1.0f;
-    double xx = 0, yy = 0, xy = 0;
-    for (int i = 0, m = std::min(n, 256); i < m; i++) {
-        const uint8_t* b = (const uint8_t*)px + (size_t)((long long)i * n / m) * bs + (bs - 8); int c0 = b[0] | b[1] << 8, c1 = b[2] | b[3] << 8;
-        auto L = [](int c) { return 0.299f * (c >> 11) / 31.0f + 0.587f * (c >> 5 & 63) / 63.0f + 0.114f * (c & 31) / 31.0f; };
-        float p[4] = {L(c0), L(c1)}; if (c0 > c1 || bs == 16) { p[2] = (2 * p[0] + p[1]) / 3; p[3] = (p[0] + 2 * p[1]) / 3; } else { p[2] = (p[0] + p[1]) / 2; p[3] = p[2]; }
-        float v[4][4]; for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) v[y][x] = p[b[4 + y] >> (2 * x) & 3];
-        for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) { float gx = v[y][x + 1] + v[y + 1][x + 1] - v[y][x] - v[y + 1][x], gy = v[y + 1][x] + v[y + 1][x + 1] - v[y][x] - v[y][x + 1]; xx += gx * gx; yy += gy * gy; xy += gx * gy; }
-    }
-    return xx + yy > 1e-4 ? (float)(sqrt((xx - yy) * (xx - yy) + 4 * xy * xy) / (xx + yy)) : 0.0f;
 }
 static uint8_t* g_texClassArr = nullptr;                          // MatClass by GL texture id, filled at upload from the flags (0 = unknown)
 static const GLuint kTexArr = 1 << 18;
@@ -235,11 +219,9 @@ static void TexOnUpload(GLuint id, int lvl, GLenum ifmt, int w, int h, const voi
         auto hasW = [&](const char* w) { return low.find(w) != std::string::npos; };
         if ((hasW("grass") && !hasW("grnd") && !hasW("ground") && !hasW("grasshopper") && !hasW("trunk")) || hasW("spinafex") || hasW("frond") || hasW("fern") || hasW("reeds")) fl |= TF_GRASS;
         if (g_texSurfArr && g_texSurfaceBump) {
-            uint8_t s = SurfaceOfName(low); float gr = -1.0f; bool byGrain = false;
-            if (s == SURF_ANY && !(fl & (TF_CHARACTER | TF_EMISSIVE)) && low.compare(0, 3, "fe_")) { gr = TexGrain(ifmt, w, h, px, bytes); if (gr >= g_texGrainMin) { s = SURF_WOOD; byGrain = true; } }
-            g_texSurfArr[id] = s;
-            static std::set<std::string> seen; static const char* S[] = {"any", "wood", "wall", "ground"};
-            if (gr >= 0 && seen.size() < 600 && seen.insert(low).second) logf("[surface] %s %s grain=%.2f", low.c_str(), byGrain ? "grain" : S[s], gr); }
+            uint8_t s = g_texSurfArr[id] = SurfaceOfName(low); static std::set<std::string> seen;   // names nobody has sorted yet, for the lists above
+            if (s == SURF_ANY && !(fl & (TF_CHARACTER | TF_EMISSIVE)) && low.compare(0, 3, "fe_") && seen.size() < 600 && seen.insert(low).second) logf("[surface] not sorted: %s", low.c_str());
+        }
         for (const std::string& wn : g_waterNames) if (low.find(wn) != std::string::npos) { fl |= TF_WATER; break; }
         for (const std::string& sn : g_noLightNames) if (low.find(sn) != std::string::npos) { fl |= TF_NOLIGHT; break; } }
     g_texFlagArr[id] = fl; g_texClassArr[id] = MatClassOfFlags(fl);
