@@ -36,6 +36,12 @@ The F11 off frame skips AO, bounce light, atmosphere, anti-aliasing, shadow stre
 
 All images are in [`docs/ab/`](docs/ab/).
 
+### Community grid
+
+One picture with the original game on the left and the shaders on the right, in the same spot: the start of the forest path, the wooden fence, and the tree shadows.
+
+![Original game against shaders on, three spots](docs/ab/community_grid_original_vs_shaders.jpg)
+
 ### Fog disabled
 
 A common comment is that the mod only adds fog. These four pairs were taken with **fog disabled**, so no haze is involved. What changes is ambient occlusion, shadow strength and softness, relief and tessellation, and the material lighting.
