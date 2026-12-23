@@ -15,7 +15,8 @@ From the owner's playtest of 2026-12-23
 - **Bump per surface**: stronger on wood, gentler and coarser on ground, chosen by texture name; names that say nothing are sorted by hand so far for the start area (the log lists the rest) (`[pbr] SurfaceBump=1`, `WoodBump=1.25`, `GroundBump=0.4`). No extra texture reads.
 - **F10**: "All effects" compares with the original game at one key press (not saved), fog strength goes to 12, the comparison pictures say on the screen which effect is being photographed (not in the files), and the panel comes back when they are done.
 - **Possible crash in the bounce light** when the game had not yet used a certain driver function (seen in the stand-in only).
-- **Water, glow, characters and grass were not marked for the bounce light** on PCs where the game's window has no alpha channel (it does not ask for one). The renderer now asks for it (`[portability] WindowAlpha=1`).
+- **Text in the world stays readable** ("PRESS R TO ENTER", "TWO UP"): it is kept out of fog, shading, bounce light and portal light, casts no shadow from its flat cards, and is laid over the picture afterwards (`[text] Clear=1`).
+- **Water, glow, characters and grass were not marked for the bounce light in the game**: the mark was kept in the window's alpha, which does not survive there. They now have a small depth buffer of their own.
 - **"Original game" pictures** still had this mod's shine and fog settings. They are now off as well.
 
 Launcher redesign (seen under Wine, not yet on Windows)

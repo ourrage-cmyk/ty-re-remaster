@@ -50,11 +50,11 @@ static bool LightRewriteFS(std::string& s) {
     EnsureLtDecl(s);
     std::string h = "const vec3 TY_LUM = vec3(0.2126, 0.7152, 0.0722);\n";
     if (doTint) {
-        h += "uniform float tyShadeOff;   // 1 = water draw ([light] WaterShade=0): plain engine shadow, no cool tint, extra depth or sky fill; 2 = plant\n"
+        h += "uniform float tyShadeOff;   // 1 = water draw ([light] WaterShade=0): plain engine shadow, no cool tint, extra depth or sky fill; 2 = plant; 3 = text in the world\n"
              "uniform vec4 tyBed[4]; uniform sampler2D tyBedTex; uniform sampler2D tyBedZ; float tySa = 0.0;   // pond bed pass, see BedFixGLSL\n"
              "vec3 TyShade(vec3 c, float sa, float lr) {\n"
              "  sa = clamp(sa, 0.0, 1.0); float off = tyShadeOff;\n"
-             "  if (off > 1.5) { lr = max(lr, 1.0 - 0.5 * sa); off = 0.6; }   // petals and leaves let light through: never darker than the original game's shadow, less tint\n"
+             "  if (off > 1.5) { lr = max(lr, 1.0 - 0.5 * sa); off = off > 2.5 ? 1.0 : 0.6; }   // petals and leaves let light through: never darker than the original game's shadow, less tint\n"
              "  tySa = sa * (1.0 - off);\n"
              "  sa = tySa;\n"
              "  c *= vec3(max(lr - sa * tyLt[5].w, 0.0)) * mix(vec3(1.0), tyLt[1].rgb, sa * tyLt[1].w);          // cool, sky-lit shade\n"
@@ -166,7 +166,7 @@ static bool WaterBedReady() {
 static void WaterBedCopy() {
     GLint vp[4] = {}; gx.GetIntegerv(0x0BA2, vp); int w = vp[0] + vp[2], h = vp[1] + vp[3]; if (w <= 0 || h <= 0) return;
     typedef void(WINAPI* cts_t)(GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei); static cts_t sub = (cts_t)GLProc("glCopyTexSubImage2D"); if (!sub) return;
-    GLint prev = 0; const bool fresh = g_bedW != w || g_bedH != h; g_bedMask = g_giMask && g_giEnable && g_giMaskFrame == g_frame;
+    GLint prev = 0; const bool fresh = g_bedW != w || g_bedH != h; g_bedMask = false;   // the window's alpha is not reliable (layers.inl); the depth behind the water is enough
     for (int i = 0; i < 2; i++) {   // 0 = depth, 1 = alpha (characters, see GIMaskBegin)
         o_glActiveTexture(0x84C0 + (i ? kBedUnit : kBedZUnit)); gx.GetIntegerv(0x8069, &prev);
         if (!g_bedTex[i]) gx.GenTextures(1, &g_bedTex[i]);

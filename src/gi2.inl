@@ -28,55 +28,32 @@ static void GISweepApply() {
 }
 
 
-// ---- bounce-source exclusion: draws whose albedo texture is tagged emissive / transparent (water, glass, particles, glow) write alpha = 0 into the default framebuffer
-// with a second, colour-masked pass; RunGI copies FB0 into a mask texture and the trace treats hits on mask pixels as unlit (the pixel can still RECEIVE bounce light).
+// ---- bounce-source exclusion: draws whose albedo texture is tagged emissive / transparent (water, glass, particles, glow) are drawn a second time into the mark layer
+// (layers.inl) and the trace treats hits on marked pixels as unlit (the pixel can still RECEIVE bounce light).
 // [gi] ExcludeSources: bit 1 = emissive tagged, bit 2 = transparent tagged, bit 4 = character draws (Ty, NPCs: never a colour source, replaces the capsule heuristic), 0 = off (default 7). Debug: DebugView=3 shows the mask.
 // The bits are policy column giBits (tex.inl kMatPolicy): a class is excluded when any of its bits is enabled.
 static int g_giMask = 7; static unsigned g_giGrassDraws; static unsigned g_giMaskRan, g_giMaskFrame, g_giMaskDraws, g_giMaskFrameDraws;
-typedef void(WINAPI* gm_bfs_t)(GLenum, GLenum, GLenum, GLenum);
-static struct { GLint bs, bd, bsa, bda, fbo; GLboolean cm[4], dm, blend; } gmS; static gm_bfs_t gmBFS; static bool gmTried;
-static bool GIMaskBegin() {
-    if (!g_giMask || !g_giEnable || g_giOffFile || g_abOff || g_giStrength <= 0 || g_giMaskRan == g_frame || !g_curProg || !gx.GetIntegerv || !gx.GetBooleanv || !gx.IsEnabled || !g_texFlagArr) return false;
-    unsigned unit = g_progDiffUnit[g_curProg < 8192 ? g_curProg : 0] & 31;
-    if (!(MatPolicy(g_bound2D[unit]).giBits & g_giMask)) return false;
-    if (!gmTried) { gmTried = true; gmBFS = (gm_bfs_t)o_wglGetProcAddress("glBlendFuncSeparate"); /* the driver's own: the hook would change g_blendS/D */ }
-    if (!gmBFS) return false;
-    gx.GetIntegerv(0x8CA6, &gmS.fbo); if (gmS.fbo != 0) return false;
-    gx.GetIntegerv(0x80C9, &gmS.bs); gx.GetIntegerv(0x80C8, &gmS.bd); gx.GetIntegerv(0x80CB, &gmS.bsa); gx.GetIntegerv(0x80CA, &gmS.bda);
-    gx.GetBooleanv(0x0C23, gmS.cm); gx.GetBooleanv(0x0B72, &gmS.dm); gmS.blend = gx.IsEnabled(0x0BE2);
-    o_glColorMask(0, 0, 0, 1); o_glDepthMask(0); o_glEnable(0x0BE2); gmBFS(0, 0, 0, 0);          // dst.a = 0 (src and dst factors zero)
-    if (g_giMaskFrame != g_frame) { g_giMaskFrame = g_frame; g_giMaskFrameDraws = 0; }
-    g_giMaskFrameDraws++; g_giMaskDraws++;
-    return true;
-}
-static void GIMaskEnd() {
-    gmBFS((GLenum)gmS.bs, (GLenum)gmS.bd, (GLenum)gmS.bsa, (GLenum)gmS.bda); if (!gmS.blend) o_glDisable(0x0BE2);
-    o_glColorMask(gmS.cm[0], gmS.cm[1], gmS.cm[2], gmS.cm[3]); o_glDepthMask(gmS.dm);
-}
-
-// Grass blades get (almost) no bounce light and give none: dark green blades next to each other lit themselves up and looked like lamps in the shade (owner, 2026-12-23).
-// Marked in the draw itself: colour goes in as before, alpha becomes 0. No second draw.
-// Blended grass (the usual case in the levels) keeps its colour blend and takes away as much alpha as it covers.
+// Grass, flowers and leaves count as well: dark green blades next to each other lit themselves up and looked like lamps in the shade (owner, 2026-12-23).
 static float g_giGrass = 0.1f;   // [gi] GrassLight: share of the bounce light that reaches marked surfaces (grass, water, glass, glow)
-static bool GIGrassBegin() {
-    if (!g_giMask || !g_giEnable || g_giOffFile || g_abOff || g_giStrength <= 0 || g_giMaskRan == g_frame || g_curFBO != 0 || !g_curProg || g_curProg >= 8192) return false;
-    if (!g_progGrass[g_curProg] && !(TexFlags(g_bound2D[g_progDiffUnit[g_curProg] & 31]) & TF_GRASS)) return false;
-    if (!gmTried) { gmTried = true; gmBFS = (gm_bfs_t)o_wglGetProcAddress("glBlendFuncSeparate"); /* the driver's own: the hook would change g_blendS/D */ }
-    if (!gmBFS) return false;
-    if (g_blendOn) gmBFS(g_blendS, g_blendD, 0, 0x0303 /*ONE_MINUS_SRC_ALPHA*/); else { gmBFS(1, 0, 0, 0); o_glEnable(0x0BE2); }
+static bool GIMaskBegin() {
+    if (!g_giMask || !g_giEnable || g_giOffFile || g_abOff || g_giStrength <= 0 || g_giMaskRan == g_frame || g_curFBO != 0 || !g_curProg || g_curProg >= 8192 || !g_texFlagArr || !gx.GetIntegerv) return false;
+    GLuint tex = g_bound2D[g_progDiffUnit[g_curProg] & 31]; bool grass = g_progGrass[g_curProg] || (TexFlags(tex) & TF_GRASS);
+    if (!grass && !(MatPolicy(tex).giBits & g_giMask)) return false;
+    if (g_screenW < 64 || !LayerInit(g_markLayer, g_screenW / 2, g_screenH / 2, false, "mark")) return false;
+    LayerBegin(g_markLayer);
     if (g_giMaskFrame != g_frame) { g_giMaskFrame = g_frame; g_giMaskFrameDraws = 0; }
-    g_giMaskFrameDraws++; g_giMaskDraws++; g_giGrassDraws++;
-    { static std::set<GLuint> seen; GLuint tex = g_bound2D[g_progDiffUnit[g_curProg] & 31]; if (seen.size() < 40 && seen.insert(tex).second) { auto it = g_texNameById.find(tex); logf("[gi] grass: %s blend=%d %#x/%#x", it != g_texNameById.end() ? it->second.c_str() : "?", (int)g_blendOn, g_blendS, g_blendD); } }
+    g_giMaskFrameDraws++; g_giMaskDraws++; g_giGrassDraws += grass;
+    if (grass) { static std::set<GLuint> seen; if (seen.size() < 40 && seen.insert(tex).second) { auto it = g_texNameById.find(tex); logf("[gi] grass: %s", it != g_texNameById.end() ? it->second.c_str() : "?"); } }
     return true;
 }
-static void GIGrassEnd() { if (!g_blendOn) o_glDisable(0x0BE2); o_glBlendFunc(g_blendS, g_blendD); }
+static void GIMaskEnd() { LayerEnd(); }
 
 typedef void(WINAPI* gq_drawbuffers_t)(GLsizei, const GLenum*);
 typedef void(WINAPI* gq_u2i_t)(GLint, GLint, GLint);
 typedef void(WINAPI* gq_deltex_t)(GLsizei, const GLuint*);
 typedef void(WINAPI* gq_gen_t)(GLsizei, GLuint*); typedef void(WINAPI* gq_qc_t)(GLuint, GLenum); typedef void(WINAPI* gq_geti_t)(GLuint, GLenum, GLint*); typedef void(WINAPI* gq_get64_t)(GLuint, GLenum, unsigned long long*);
 static struct {
-    bool init, failed; int w, h, levels, hizIter; GLuint texMask, texMaskW, texMaskH, prog0, progDown, progTrace, progTemp, progAT, progComp, fbo, texHz, texRaw, texGB, texHC[2], texHM[2], texPing[2];
+    bool init, failed; int w, h, levels, hizIter; GLuint prog0, progDown, progTrace, progTemp, progAT, progComp, fbo, texHz, texRaw, texGB, texHC[2], texHM[2], texPing[2];
     int histIdx; bool histValid; unsigned lastFrame; float prevVP[16];
     gq_drawbuffers_t DrawBuffers; gq_u2i_t Uniform2i; gq_deltex_t DeleteTextures;
     // sub-pass GPU timers
@@ -151,6 +128,7 @@ bool InChar(vec3 P) {
 static const char* kGITrace2 = GI_CHAR_GLSL R"(
 in vec2 uv; layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
 uniform sampler2D u_hz; uniform sampler2D u_color; uniform sampler2D u_mask; uniform int u_useMask;
+bool Marked(vec2 q) { float m = textureLod(u_mask, q, 0.0).r, d = textureLod(u_depth, q, 0.0).r; return m < 0.99999 && abs(m - d) < 0.02 * (1.0 - d) + 2e-6; }   // same depth as the scene within 2 percent
 uniform float u_radius; uniform float u_thick; uniform int u_rays; uniform int u_iters; uniform int u_levels; uniform float u_frame; uniform float u_blur;
 uniform int u_checker; uniform int u_par;   // [gi] Checker: only half the (half-res) pixels are traced each frame; the rest keep last frame's texRaw/texGB
 uniform float u_lodS; uniform float u_lodE; uniform float u_lodMin;   // [lod] ramp in view depth (world units); lodMin = share of rays kept at the far end
@@ -201,7 +179,7 @@ vec3 Trace(vec3 Ps, vec3 dir) {
     }
   }
   if (!hit) return vec3(0.0);
-  if (u_useMask != 0 && texture(u_mask, hp.xy / u_full).a < 0.25) return vec3(0.0);   // water / glass / glow: no bounce source
+  if (u_useMask != 0 && Marked(hp.xy / u_full)) return vec3(0.0);   // water / glass / glow: no bounce source
   vec3 hc;
   float fp = clamp(u_blur * length(hp.xy - s0.xy), 0.0, 40.0);                // cone footprint: far hits integrate a wider patch of the source (tames animated high-contrast sources such as water)
   if (fp > 1.5) {
@@ -331,6 +309,7 @@ void main() {
 static const char* kGIComposite2 = GI_CHAR_GLSL R"(
 in vec2 uv; out vec4 o;
 uniform sampler2D u_gi; uniform sampler2D u_gb; uniform sampler2D u_hz; uniform sampler2D u_color; uniform vec2 u_half; uniform float u_strength; uniform int u_debug; uniform sampler2D u_mask; uniform int u_useMask; uniform float u_maskGI;
+bool Marked(vec2 q) { float m = textureLod(u_mask, q, 0.0).r, d = textureLod(u_depth, q, 0.0).r; return m < 0.99999 && abs(m - d) < 0.02 * (1.0 - d) + 2e-6; }   // same depth as the scene within 2 percent
 void main() {
   ivec2 fp = ivec2(gl_FragCoord.xy);
   float h = texelFetch(u_hz, fp, 0).r;
@@ -346,7 +325,7 @@ void main() {
     float dz = abs(zq - z) / z;
     float w = bw * exp(-dz * dz * 300.0) + 1e-5;
     sum += texelFetch(u_gi, c, 0).rgb * w; wsum += w;
-    if (u_useMask != 0 && texelFetch(u_mask, c, 0).a < 0.25) msum += w;
+    if (u_useMask != 0 && Marked((vec2(c) + 0.5) / u_half)) msum += w;
   }
   vec3 gi = wsum > 0.0 ? sum / wsum : vec3(0.0);
   vec3 c = texture(u_color, uv).rgb;
@@ -356,6 +335,7 @@ void main() {
   float l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.03);
   vec3 albedo = clamp(mix(vec3(l), c, 0.6) / l * min(0.35, l * 3.0), 0.0, 1.0);   // very dark surfaces reflect less, not as much as bright ones
   float shade = pow(clamp(1.0 - l * 1.4, 0.0, 1.0), 2.0);
+  if (u_debug == 3) { o = vec4(vec3(wsum > 0.0 ? msum / wsum : 0.0), 1.0); return; }   // marked surfaces: grass, water, glow, characters
   if (u_debug == 1) { o = vec4(gi, 1); return; }
   o = vec4(min(gi * albedo * u_strength * shade, vec3(0.25)), 1.0);
 }
@@ -427,24 +407,11 @@ static bool GIHiz(GLuint depthTex, int w, int h, const float* invVP, const float
         if (n) { u3fv(UL(p, "u_ch"), 8, cv); u3f(UL(p, "u_chUp"), view[4], view[5], view[6]); gx.Uniform1f(UL(p, "u_chH"), g_giCharH); gx.Uniform1f(UL(p, "u_chR"), g_giCharR); gx.Uniform1f(UL(p, "u_chKeep"), g_giCharKeep); gx.Uniform1f(UL(p, "u_chGI"), g_giCharGI); }
     };
     bool useMask = false;
-    if (g_giMask && g_giMaskFrame == g_frame && g_giMaskFrameDraws > 0) {      // FB0 alpha = 0 where excluded sources were drawn -> own texture
-        // Half-res mask: the trace only samples it at half-res steps, and it is looked up by normalised UV, so no shader change.
-        // glCopyTexImage2D cannot downscale (it would grab a quarter of FB0), so FB0 is blitted into the half-res texture with GL_NEAREST.
-        if (!g2.texMask) gx.GenTextures(1, &g2.texMask);
-        o_glActiveTexture(0x84C3); o_glBindTexture(0x0DE1, g2.texMask);
-        if (g2.texMaskW != (GLuint)hw || g2.texMaskH != (GLuint)hh) { o_glTexImage2D(0x0DE1, 0, 0x8058, hw, hh, 0, 0x1908, 0x1401, nullptr); g2.texMaskW = hw; g2.texMaskH = hh; }
-        gx.TexParameteri(0x0DE1, 0x2801, 0x2600); gx.TexParameteri(0x0DE1, 0x2800, 0x2600); gx.TexParameteri(0x0DE1, 0x2802, 0x812F); gx.TexParameteri(0x0DE1, 0x2803, 0x812F);
-        bool scissor = gx.IsEnabled(0x0C11);
-        if (scissor) o_glDisable(0x0C11);                                   // scissor clips blits
-        o_glBindFramebuffer(0x8CA8, 0); o_glBindFramebuffer(0x8CA9, g2.fbo);  // read FB0, draw into the GI fbo
-        GLenum blitBuf[1] = {0x8CE0}; o_glFramebufferTexture2D(0x8CA9, 0x8CE0, 0x0DE1, g2.texMask, 0); g2.DrawBuffers(1, blitBuf);
-        if (!o_glBlitFramebuffer) o_glBlitFramebuffer = (glBlitFramebuffer_t)o_wglGetProcAddress("glBlitFramebuffer");   // only known once the game has asked for it
-        o_glBlitFramebuffer(0, 0, w, h, 0, 0, hw, hh, 0x4000 /*COLOR*/, 0x2600 /*NEAREST*/);
-        if (scissor) o_glEnable(0x0C11);
+    if (g_giMask && g_giMaskFrame == g_frame && g_giMaskFrameDraws > 0 && g_markLayer.frame == g_frame) {      // depth of the marked draws, layers.inl
+        o_glActiveTexture(0x84C3); o_glBindTexture(0x0DE1, g_markLayer.dep);
         useMask = true;
     }
     g_giMaskRan = g_frame;
-    { static bool once; if (!once) { once = true; GLint ab = 0, sb = 0; gx.GetIntegerv(0x0D55, &ab); gx.GetIntegerv(0x0D57, &sb); logf("[window] alpha bits %d, stencil bits %d%s", ab, sb, ab ? "" : ": the source mask (grass, water, glow, characters) has no effect"); } }
     { static unsigned lastLog; if (g_frame - lastLog > 600) { lastLog = g_frame; logf("[gi] source mask: %u marked draws this frame, %u total, copy %d, grass %u", g_giMaskFrame == g_frame ? g_giMaskFrameDraws : 0, g_giMaskDraws, (int)useMask, g_giGrassDraws); } }
     o_glActiveTexture(0x84C0); o_glBindTexture(0x0DE1, depthTex);
     o_glBindFramebuffer(0x8D40, g2.fbo);
@@ -527,7 +494,7 @@ static bool GIHiz(GLuint depthTex, int w, int h, const float* invVP, const float
     o_glActiveTexture(0x84C2); o_glBindTexture(0x0DE1, g2.texGB);
     o_glActiveTexture(0x84C3); o_glBindTexture(0x0DE1, g2.texHz);
     o_glActiveTexture(0x84C4); o_glBindTexture(0x0DE1, g_colorCopyTex);
-    if (useMask) { o_glActiveTexture(0x84C5); o_glBindTexture(0x0DE1, g2.texMask); }
+    if (useMask) { o_glActiveTexture(0x84C5); o_glBindTexture(0x0DE1, g_markLayer.dep); }
     if (!g_giDebug) { o_glEnable(0x0BE2); o_glBlendFunc(1, 1); }
     o_glDrawArrays(4, 0, 3);
     o_glDisable(0x0BE2);

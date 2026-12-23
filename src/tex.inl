@@ -31,7 +31,8 @@ static unsigned g_texUploads, g_texNamed, g_texTagged, g_texReads;
 static uint8_t* g_texFlagArr = nullptr;                           // flags by GL texture id (ids are small ints)
 // Bump and relief per surface, by file name (the game's names say what a surface is): 1 = as set, wood more, ground less. Chosen once when a texture is loaded.
 static int g_texSurfaceBump = 1; static float g_texWoodBump = 1.25f, g_texGroundBump = 0.4f;   // ini [pbr] SurfaceBump, WoodBump, GroundBump
-enum { SURF_ANY, SURF_WOOD, SURF_WALL, SURF_GROUND }; static uint8_t* g_texSurfArr = nullptr;
+enum { SURF_ANY, SURF_WOOD, SURF_WALL, SURF_GROUND, SURF_TEXT };   // SURF_TEXT: a font, layers.inl
+ static uint8_t* g_texSurfArr = nullptr;
 static uint8_t SurfaceOfName(const std::string& n) {
     auto has = [&](std::initializer_list<const char*> l) { for (const char* w : l) if (n.find(w) != std::string::npos) return true; return false; };
     // names that say nothing, sorted by looking at them in the game (2026-12-23)
@@ -259,7 +260,7 @@ static void TexSetDecal(GLuint p, GLuint tex) {
 // Water draws keep the engine's plain shadow (light.inl, TyShade). Named water only: other see-through surfaces (leaf cards, glass) keep the cool shade.
 static void TexSetShadeOff(GLuint p, GLuint tex) {
     GLint loc = g_progShadeOffLoc[p]; if (loc < 0) return;
-    float v = !g_ltWaterShade && (TexFlags(tex) & TF_WATER) && MatPolicy(tex).waterTag ? 1.0f : (TexFlags(tex) & TF_GRASS) && g_ltFoliageShade ? 2.0f : 0.0f;
+    float v = !g_ltWaterShade && (TexFlags(tex) & TF_WATER) && MatPolicy(tex).waterTag ? 1.0f : (TexFlags(tex) & TF_GRASS) && g_ltFoliageShade ? 2.0f : g_textClear && g_texSurfArr && tex < kTexArr && g_texSurfArr[tex] == SURF_TEXT ? 3.0f : 0.0f;
     if (g_progShadeOffLast[p] == v) return;
     typedef void(WINAPI* pu1_t)(GLuint, GLint, GLfloat); static pu1_t pu1 = (pu1_t)o_wglGetProcAddress("glProgramUniform1f");
     if (!pu1) return;
@@ -274,6 +275,7 @@ static void TexDrawPrep() {
     if (!g_progKind[p]) g_progKind[p] = g_skinProgs.count(p) ? 1 : 2;
     uint8_t cls = MatClass(tex); const MatRow& row = kMatPolicy[cls]; float v;
     if (row.noRelief) v = 1.0f; else if (g_progKind[p] == 1) v = (cls == MC_UNKNOWN) ? 1.0f : 0.0f; else v = 0.0f;
+    if (g_textClear && g_texSurfArr && tex < kTexArr && g_texSurfArr[tex] == SURF_TEXT) v = 1.0f;   // text: no bump, no shine
     if (v == 0.0f && g_texSurfaceBump && g_texSurfArr && tex < kTexArr) {   // the same uniform carries the strength: 1 - tyTex. 0.0001 = named, 0 = unknown (the shader then looks at the slope)
         uint8_t s = g_texSurfArr[tex]; v = s == SURF_WOOD ? 1.0f - g_texWoodBump : s == SURF_GROUND ? 1.0f - g_texGroundBump : s == SURF_WALL ? 0.0001f : 0.0f; }
     if ((g_texDebug || g_texLogUnknown) && cls == MC_UNKNOWN && tex < kTexArr) g_texUntagCnt[tex]++;

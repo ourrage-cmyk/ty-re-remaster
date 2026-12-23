@@ -42,6 +42,7 @@ bool SunKnown(vec3 X) {   // false outside both shadow maps, where SunVis has no
   vec3 a = (u_shVP1 * vec4(X, 1.0)).xyz, b = (u_shVP2 * vec4(X, 1.0)).xyz;
   return (all(greaterThan(a, vec3(0.002))) && all(lessThan(a, vec3(0.998)))) || (all(greaterThan(b, vec3(0.002))) && all(lessThan(b, vec3(0.998))));
 }
+float WMark(vec2 q) { float m = texture(u_wmask, q).r, d = texture(u_depth, q).r; return m < 0.99999 && abs(m - d) < 0.02 * (1.0 - d) + 2e-6 ? 1.0 : 0.0; }   // mark layer, layers.inl
 void main() {
   vec3 col = texture(u_color, uv).rgb;
   float d = texture(u_depth, uv).r;
@@ -103,12 +104,12 @@ void main() {
       vec3 H = u_haze / max(dot(u_haze, LW), 1e-3);
       v.rgb = mix(v.rgb, H * dot(v.rgb, LW), u_hueLock);
     }
-    float wgt = texture(u_wmask, uv).a < 0.25 ? 1.0 : 0.0;   // GI source mask (alpha 0 = water/glass/glow drawn here): hard 0/1 cut
+    float wgt = WMark(uv);   // GI source mask (water, glass, glow drawn here): hard 0/1 cut
     if (u_wsoft > 0.5 && u_waterFog > 0.0 && !skyp) {   // [fog] WaterMaskSoft: 3x3 average of the mask, smoothstep weight, so the cut edge does not flicker
       vec2 mpx = 1.0 / vec2(textureSize(u_wmask, 0));
       float ms = 0.0;
-      for (int jy = -1; jy <= 1; jy++) for (int ix = -1; ix <= 1; ix++) ms += texture(u_wmask, uv + vec2(float(ix), float(jy)) * mpx).a;
-      wgt = 1.0 - smoothstep(0.2, 0.8, ms / 9.0);
+      for (int jy = -1; jy <= 1; jy++) for (int ix = -1; ix <= 1; ix++) ms += WMark(uv + vec2(float(ix), float(jy)) * mpx);
+      wgt = smoothstep(0.2, 0.8, ms / 9.0);
     }
     if (u_waterFog > 0.0 && !skyp && wgt > 0.0) {
       float T2 = mix(v.a, pow(v.a, 1.0 + u_waterFog), wgt);
@@ -503,8 +504,8 @@ static void RunAtmos(GLuint depthTex, int w, int h) {
         o_glActiveTexture(0x84C0);
         o_glUseProgram(p);
         I("u_vol", 5); F("u_volA", volA); F("u_volN", 64.0f); F("u_desat", g_atDesat); F("u_lift", g_atLift); F("u_skyHaze", g_atSkyHaze); F("u_skyH", g_atSkyH); F("u_fogSat", g_atFogSat); F("u_hueLock", g_atHueLock); F("u_skyFog", g_atSkyFog);
-        { bool wm = !(g_dbgWater & 4) && g_atWaterFog > 0.0f && g_giMask && g_giMaskRan == g_frame && g_giMaskFrame == g_frame && g_giMaskFrameDraws > 0 && g2.texMask;   // best guess, untested: fog water harder via the GI source mask
-          I("u_wmask", 7); F("u_waterFog", wm ? g_atWaterFog : 0.0f); F("u_wsoft", g_fogWaterSoft); if (wm) { o_glActiveTexture(0x84C7); o_glBindTexture(0x0DE1, g2.texMask); o_glActiveTexture(0x84C0); } }
+        { bool wm = !(g_dbgWater & 4) && g_atWaterFog > 0.0f && g_giMask && g_giMaskRan == g_frame && g_giMaskFrame == g_frame && g_giMaskFrameDraws > 0 && g_markLayer.frame == g_frame;   // best guess, untested: fog water harder via the GI source mask
+          I("u_wmask", 7); F("u_waterFog", wm ? g_atWaterFog : 0.0f); F("u_wsoft", g_fogWaterSoft); if (wm) { o_glActiveTexture(0x84C7); o_glBindTexture(0x0DE1, g_markLayer.dep); o_glActiveTexture(0x84C0); } }
         u3(o_glGetUniformLocation(p, "u_haze"), amb[0] * g_atAmb, amb[1] * g_atAmb, amb[2] * g_atAmb);
         I("u_mode", 3);
     } else

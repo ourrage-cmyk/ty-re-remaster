@@ -93,7 +93,7 @@ static void LateVolSet(GLuint p, int mode) {
 // Before every engine draw. Returns true when this draw is fogged through the volume (the old engine-fog multipliers must then stay out).
 static bool LateVolDraw() {
     GLuint p = g_curProg; if (p >= 8192 || !g_lateLoc1[p]) return false;
-    bool late = g_lateVol && g_lateVolFrame == g_frame && g_curFBO == 0 && g_fxDoneFrame != g_frame;
+    bool late = g_lateVol && g_lateVolFrame == g_frame && g_curFBO == 0 && g_fxDoneFrame != g_frame && !DrawIsText();   // text in the world stays clear of the fog
     LateVolSet(p, late ? LateBlendMode() : LV_OFF);
     if (late) g_lateDraws++;
     return late;

@@ -35,7 +35,7 @@ typedef void GLvoid;
 // ---------------------------------------------------------------- config / log
 static char g_dir[MAX_PATH];          // game dir with trailing backslash
 static FILE* g_log;
-static int g_portWinAlpha = 1;
+static int g_textClear = 1;   // [text] Clear (layers.inl)
 static int g_capFrame1, g_capFrame2, g_dumpShaders = 1, g_overrideShaders = 1;
 static unsigned g_frame;              // frames presented so far
 static bool g_cap;                    // capturing current frame
@@ -68,7 +68,7 @@ static void LoadConfig() {
     g_capFrame1 = GetPrivateProfileIntA("debug", "CaptureFrame", 0, ini);
     g_capFrame2 = GetPrivateProfileIntA("debug", "CaptureFrame2", 0, ini);
     g_dumpShaders = GetPrivateProfileIntA("debug", "DumpShaders", 1, ini);
-    g_portWinAlpha = GetPrivateProfileIntA("portability", "WindowAlpha", 1, ini);
+    g_textClear = GetPrivateProfileIntA("text", "Clear", 1, ini);
     g_overrideShaders = GetPrivateProfileIntA("debug", "OverrideShaders", 1, ini);
     char env[32];
     if (GetEnvironmentVariableA("TYRENDER_CAPTURE", env, sizeof env)) g_capFrame1 = atoi(env);
@@ -101,7 +101,7 @@ static void AddChar(const GLfloat* v, GLboolean t) {
 }
 static float g_fogC[4] = {0, 0, 1e9f, 0}; static bool g_haveFogC; static float g_progFog[8192][4]; static GLint g_progFogLoc1[8192]; static float g_lateFog = 1.0f;   // per program: last engine fogCoords (after override) + location+1; [fog] LateBoost   // last engine fogCoords (after override): AO fades with the same fog fraction
 static float g_fogDistance = 1.0f, g_fogAmount = 1.0f;   // [fog] Distance / Amount: scale the engine fog (fogCoords) and the volumetric fog
-static bool GIMaskBegin(); static void GIMaskEnd(); static bool GIGrassBegin(); static void GIGrassEnd(); static bool g_progGrass[8192];   // program uses the game's grass shader
+static bool GIMaskBegin(); static void GIMaskEnd(); static bool TextBegin(); static void LayerEnd(); static bool TextShadowSkip(); static bool DrawIsText(); static void TextOnUpload(GLuint id, int lvl, int w, int h, GLenum fmt, GLenum ty, const void* px); static void TextComposite(GLuint depthTex, int w, int h); static bool g_progGrass[8192];   // program uses the game's grass shader
  static void RunGI(GLuint depthTex, int w, int h); static void LoadGIConfig(); static void PollGIFlags();
 static int g_pendingShadowUnit[2] = {-1, -1}; static GLuint g_shadowTex[2];   // engine cascade shadow maps (resolved at draw time)
 static void GProf(int m); static void GProfNextFrame();
@@ -281,19 +281,19 @@ HOOK(void, glDisable, (GLenum c)) { if (c == 0x0BE2) g_blendOn = false; CAP("glD
 HOOK(void, glBlendFunc, (GLenum s, GLenum d)) { CAP("glBlendFunc %#x %#x", s, d); g_blendS = s; g_blendD = d; o_glBlendFunc(s, d); }
 HOOK(void, glDepthMask, (GLboolean f)) { CAP("glDepthMask %d", f); o_glDepthMask(f); }
 HOOK(void, glColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) { CAP("glColorMask %d%d%d%d", r, g, b, a); o_glColorMask(r, g, b, a); }
-HOOK(void, glDrawElements, (GLenum m, GLsizei n, GLenum t, const GLvoid* idx)) { g_draws++; TexDrawPrep(); CharLightLog(); TexUseDraw(n); SpillLogDraw(); FogDiagDraw();
+HOOK(void, glDrawElements, (GLenum m, GLsizei n, GLenum t, const GLvoid* idx)) { g_draws++; TexDrawPrep(); if (TextShadowSkip()) return; CharLightLog(); TexUseDraw(n); SpillLogDraw(); FogDiagDraw();
     if (g_curProgTess) { if (m != 4) { g_tessBadDrawsExt++; return; } TessPatchMode(); m = 0x000E; }   // tessellated programs only accept GL_PATCHES
     bool lateFog = LateFogBegin("elements");   // after the early return above, so a boost can never outlive its draw
-    for (int k = 0; k < 2; k++) if (g_pendingShadowUnit[k] >= 0) { if (g_pendingShadowUnit[k] < 32) g_shadowTex[k] = g_bound2D[g_pendingShadowUnit[k]]; g_pendingShadowUnit[k] = -1; } bool zFix = SeeThruDepthBegin(); CAP("glDrawElements %#x n=%d", m, n); bool gr = GIGrassBegin(); if (WaterBedBegin()) { o_glDrawElements(m, n, t, idx); WaterBedEnd(); } o_glDrawElements(m, n, t, idx); if (gr) GIGrassEnd(); if (zFix) SeeThruDepthEnd(); if (lateFog) LateFogEnd(); if (GIMaskBegin()) { o_glDrawElements(m, n, t, idx); GIMaskEnd(); } if (EmitBegin()) { o_glDrawElements(m, n, t, idx); EmitEnd(); } }
-HOOK(void, glDrawArrays, (GLenum m, GLint f, GLsizei n)) { g_draws++; TexDrawPrep(); TexUseDraw(n);
-    if (g_curProgTess) { if (m != 4) { g_tessBadDrawsExt++; return; } TessPatchMode(); m = 0x000E; } CAP("glDrawArrays %#x first=%d n=%d", m, f, n); bool lateFog = LateFogBegin("arrays"); bool gr = GIGrassBegin(); if (WaterBedBegin()) { o_glDrawArrays(m, f, n); WaterBedEnd(); } o_glDrawArrays(m, f, n); if (gr) GIGrassEnd(); if (lateFog) LateFogEnd(); if (GIMaskBegin()) { o_glDrawArrays(m, f, n); GIMaskEnd(); } if (EmitBegin()) { o_glDrawArrays(m, f, n); EmitEnd(); } }
+    for (int k = 0; k < 2; k++) if (g_pendingShadowUnit[k] >= 0) { if (g_pendingShadowUnit[k] < 32) g_shadowTex[k] = g_bound2D[g_pendingShadowUnit[k]]; g_pendingShadowUnit[k] = -1; } bool zFix = SeeThruDepthBegin(); CAP("glDrawElements %#x n=%d", m, n); bool tx = TextBegin(); if (WaterBedBegin()) { o_glDrawElements(m, n, t, idx); WaterBedEnd(); } o_glDrawElements(m, n, t, idx); if (tx) { LayerEnd(); if (lateFog) LateFogEnd(); return; } if (zFix) SeeThruDepthEnd(); if (lateFog) LateFogEnd(); if (GIMaskBegin()) { o_glDrawElements(m, n, t, idx); GIMaskEnd(); } if (EmitBegin()) { o_glDrawElements(m, n, t, idx); EmitEnd(); } }
+HOOK(void, glDrawArrays, (GLenum m, GLint f, GLsizei n)) { g_draws++; TexDrawPrep(); if (TextShadowSkip()) return; TexUseDraw(n);
+    if (g_curProgTess) { if (m != 4) { g_tessBadDrawsExt++; return; } TessPatchMode(); m = 0x000E; } CAP("glDrawArrays %#x first=%d n=%d", m, f, n); bool lateFog = LateFogBegin("arrays"); bool tx = TextBegin(); if (WaterBedBegin()) { o_glDrawArrays(m, f, n); WaterBedEnd(); } o_glDrawArrays(m, f, n); if (tx) { LayerEnd(); if (lateFog) LateFogEnd(); return; } if (lateFog) LateFogEnd(); if (GIMaskBegin()) { o_glDrawArrays(m, f, n); GIMaskEnd(); } if (EmitBegin()) { o_glDrawArrays(m, f, n); EmitEnd(); } }
 HOOK(void, glTexImage2D, (GLenum t, GLint lvl, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum fmt, GLenum ty, const GLvoid* px)) {
     // enlarge the 2048^2 cascade shadow maps (texel size is read from textureSize() in patched shaders)
     if (g_shPatch && g_shMapScale > 1 && !px && ifmt == 0x81A7 && w == 2048 && h == 2048) { w *= g_shMapScale; h *= g_shMapScale; logf("[shadows] shadow map enlarged to %dx%d", w, h); }
     // always log render-target-like allocations (no pixel data) so we see RT sizes at init
     if (g_cap || !px) logf("glTexImage2D tex=%u t=%#x lvl=%d ifmt=%#x %dx%d fmt=%#x type=%#x data=%s frame=%u", g_activeUnit < 32 ? g_bound2D[g_activeUnit] : 0, t, lvl, ifmt, w, h, fmt, ty, px ? "yes" : "null", g_frame);
     o_glTexImage2D(t, lvl, ifmt, w, h, b, fmt, ty, px);
-    if (px && t == 0x0DE1 && g_activeUnit < 32) TexOnUpload(g_bound2D[g_activeUnit], lvl, ifmt, w, h, px, 0);
+    if (px && t == 0x0DE1 && g_activeUnit < 32) { TexOnUpload(g_bound2D[g_activeUnit], lvl, ifmt, w, h, px, 0); TextOnUpload(g_bound2D[g_activeUnit], lvl, w, h, fmt, ty, px); }
 }
 HOOK(void, glCopyTexImage2D, (GLenum t, GLint lvl, GLenum ifmt, GLint x, GLint y, GLsizei w, GLsizei h, GLint b)) {
     if (g_cap || g_frame < 3) logf("glCopyTexImage2D t=%#x ifmt=%#x src=%d,%d %dx%d frame=%u", t, ifmt, x, y, w, h, g_frame);
@@ -309,6 +309,7 @@ HOOK(void, glCopyTexImage2D, (GLenum t, GLint lvl, GLenum ifmt, GLint x, GLint y
             GProf(3); if (!g_aoDebug) RunGI(g_bound2D[g_activeUnit], w, h); GProf(4);            // debug views are exclusive: nothing layered on top
             GProf(20); if (!g_aoDebug && !g_giDebug) RunEmit(w, h); GProf(21);   // emit pass timer (emit.inl), reported as [gpusub] emit
             GProf(5); if (!g_aoDebug && !g_giDebug) RunAtmos(g_bound2D[g_activeUnit], w, h); GProf(6);
+            TextComposite(g_bound2D[g_activeUnit], w, h);   // text in the world, untouched by the passes above
             if (g_sceneModified && g_colorCopyTex && !(g_aoExp & 1)) {   // engine capture texture must include our changes (bloom reads it)
                 GLuint keep = g_bound2D[g_activeUnit];
                 GProf(18);
@@ -476,32 +477,10 @@ HOOK(void, glUniform1i, (GLint l, GLint v)) {
 }
 
 #include "tex.inl"
-// The bounce light marks grass, water, glow and characters in the alpha of the window's own buffer (gi2.inl). The game does not ask for alpha bits, and without
-// them the mark is lost without a word (seen on the owner's PC). So 8 alpha bits are asked for; if that gives no format, the game's own request is used. [portability] WindowAlpha=0 = off.
-typedef int(WINAPI* ChoosePixelFormat_t)(HDC, const PIXELFORMATDESCRIPTOR*); static ChoosePixelFormat_t o_ChoosePixelFormat;
-static int WINAPI h_ChoosePixelFormat(HDC dc, const PIXELFORMATDESCRIPTOR* want) {
-    int base = o_ChoosePixelFormat(dc, want); if (!base || !want || !g_portWinAlpha) return base;
-    PIXELFORMATDESCRIPTOR a = {}, b = {}, q = *want; DescribePixelFormat(dc, base, sizeof a, &a); q.cAlphaBits = 8;
-    int f = a.cAlphaBits >= 8 ? base : o_ChoosePixelFormat(dc, &q); if (f) DescribePixelFormat(dc, f, sizeof b, &b);
-    bool ok = f && b.cAlphaBits >= 8 && b.cDepthBits >= a.cDepthBits && b.cStencilBits >= a.cStencilBits && b.cColorBits >= a.cColorBits && (b.dwFlags & (PFD_DOUBLEBUFFER | PFD_GENERIC_FORMAT)) == (a.dwFlags & (PFD_DOUBLEBUFFER | PFD_GENERIC_FORMAT));
-    logf("[window] pixel format %d (alpha %d depth %d stencil %d) -> %d (alpha %d)%s", base, a.cAlphaBits, a.cDepthBits, a.cStencilBits, f, b.cAlphaBits, ok ? "" : ", kept the first");
-    return ok ? f : base;
-}
-typedef BOOL(WINAPI* wglChoosePixelFormatARB_t)(HDC, const int*, const FLOAT*, UINT, int*, UINT*); static wglChoosePixelFormatARB_t o_wglChoosePixelFormatARB;
-static BOOL WINAPI h_wglChoosePixelFormatARB(HDC dc, const int* ia, const FLOAT* fa, UINT mx, int* out, UINT* num) {
-    if (g_portWinAlpha && ia) {
-        std::vector<int> v; bool had = false; for (const int* p = ia; *p && v.size() < 128; p += 2) { v.push_back(p[0]); v.push_back(p[0] == 0x201B /*ALPHA_BITS*/ && p[1] < 8 ? 8 : p[1]); had |= p[0] == 0x201B; }
-        if (!had) { v.push_back(0x201B); v.push_back(8); } v.push_back(0); v.push_back(0);
-        UINT n = 0; if (o_wglChoosePixelFormatARB(dc, v.data(), fa, mx, out, &n) && n > 0) { if (num) *num = n; logf("[window] pixel format with 8 alpha bits: %u found, first %d", n, out ? out[0] : 0); return TRUE; }
-        logf("[window] no pixel format with alpha bits, the game's own request is used");
-    }
-    return o_wglChoosePixelFormatARB(dc, ia, fa, mx, out, num);
-}
 struct ProcHook { const char* name; void* hook; void** orig; };
 #define PH(n) { #n, (void*)h_##n, (void**)&o_##n }
 #define PHA(alias, n) { alias, (void*)h_##n, (void**)&o_##n }
 static ProcHook g_procHooks[] = {
-    PH(wglChoosePixelFormatARB),
     PH(glBindFramebuffer), PHA("glBindFramebufferEXT", glBindFramebuffer),
     PH(glFramebufferTexture2D), PHA("glFramebufferTexture2DEXT", glFramebufferTexture2D),
     PH(glFramebufferRenderbuffer), PHA("glFramebufferRenderbufferEXT", glFramebufferRenderbuffer),
@@ -607,6 +586,7 @@ static void Snapshot(HDC dc) {
 }
 
 #include "ao.inl"
+#include "layers.inl"
 #include "fx.inl"
 #include "gi.inl"
 #include "latefog.inl"
@@ -716,6 +696,7 @@ static BOOL WINAPI h_SwapBuffers(HDC dc) {
     }   // poll the trigger file every 8 frames
     TexReport(); TexUseReport();
     GProf(9);                                      // GPU timestamp: end of this frame's commands (before present, so vsync waits are not counted)
+    TextComposite(0, g_screenW, g_screenH);        // only if this frame had no depth copy
     ABShotFrame(dc);                               // A/B hotkey (abshot.inl): reads the frame just drawn, F11 by default
     TestSetFrame(dc);                              // comparison pictures and light log (testset.inl), started from the panel
     OverlayFrame(dc);                              // settings overlay (overlay.inl): drawn after the A/B read so screenshots stay clean
@@ -781,7 +762,6 @@ static void Install() {
     IAT_GL(glBlendFunc); IAT_GL(glDepthMask); IAT_GL(glColorMask); IAT_GL(glDrawElements); IAT_GL(glDrawArrays);
     IAT_GL(glTexImage2D); IAT_GL(glCopyTexImage2D); IAT_GL(glReadPixels); IAT_GL(glGetString);
     IAT_GL(wglGetProcAddress); IAT_GL(wglCreateContext); IAT_GL(wglMakeCurrent);
-    PatchIAT(exe, "GDI32.dll", "ChoosePixelFormat", (void*)h_ChoosePixelFormat, (void**)&o_ChoosePixelFormat);
     PatchIAT(exe, "GDI32.dll", "SwapBuffers", (void*)h_SwapBuffers, (void**)&o_SwapBuffers);
     TexInstallHooks(exe); OvInstallInput(exe);
 }
