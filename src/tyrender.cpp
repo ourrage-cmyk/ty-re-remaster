@@ -35,6 +35,7 @@ typedef void GLvoid;
 // ---------------------------------------------------------------- config / log
 static char g_dir[MAX_PATH];          // game dir with trailing backslash
 static FILE* g_log;
+static int g_portWinAlpha = 1;
 static int g_capFrame1, g_capFrame2, g_dumpShaders = 1, g_overrideShaders = 1;
 static unsigned g_frame;              // frames presented so far
 static bool g_cap;                    // capturing current frame
@@ -67,6 +68,7 @@ static void LoadConfig() {
     g_capFrame1 = GetPrivateProfileIntA("debug", "CaptureFrame", 0, ini);
     g_capFrame2 = GetPrivateProfileIntA("debug", "CaptureFrame2", 0, ini);
     g_dumpShaders = GetPrivateProfileIntA("debug", "DumpShaders", 1, ini);
+    g_portWinAlpha = GetPrivateProfileIntA("portability", "WindowAlpha", 1, ini);
     g_overrideShaders = GetPrivateProfileIntA("debug", "OverrideShaders", 1, ini);
     char env[32];
     if (GetEnvironmentVariableA("TYRENDER_CAPTURE", env, sizeof env)) g_capFrame1 = atoi(env);
@@ -474,10 +476,32 @@ HOOK(void, glUniform1i, (GLint l, GLint v)) {
 }
 
 #include "tex.inl"
+// The bounce light marks grass, water, glow and characters in the alpha of the window's own buffer (gi2.inl). The game does not ask for alpha bits, and without
+// them the mark is lost without a word (seen on the owner's PC). So 8 alpha bits are asked for; if that gives no format, the game's own request is used. [portability] WindowAlpha=0 = off.
+typedef int(WINAPI* ChoosePixelFormat_t)(HDC, const PIXELFORMATDESCRIPTOR*); static ChoosePixelFormat_t o_ChoosePixelFormat;
+static int WINAPI h_ChoosePixelFormat(HDC dc, const PIXELFORMATDESCRIPTOR* want) {
+    int base = o_ChoosePixelFormat(dc, want); if (!base || !want || !g_portWinAlpha) return base;
+    PIXELFORMATDESCRIPTOR a = {}, b = {}, q = *want; DescribePixelFormat(dc, base, sizeof a, &a); q.cAlphaBits = 8;
+    int f = a.cAlphaBits >= 8 ? base : o_ChoosePixelFormat(dc, &q); if (f) DescribePixelFormat(dc, f, sizeof b, &b);
+    bool ok = f && b.cAlphaBits >= 8 && b.cDepthBits >= a.cDepthBits && b.cStencilBits >= a.cStencilBits && b.cColorBits >= a.cColorBits && (b.dwFlags & (PFD_DOUBLEBUFFER | PFD_GENERIC_FORMAT)) == (a.dwFlags & (PFD_DOUBLEBUFFER | PFD_GENERIC_FORMAT));
+    logf("[window] pixel format %d (alpha %d depth %d stencil %d) -> %d (alpha %d)%s", base, a.cAlphaBits, a.cDepthBits, a.cStencilBits, f, b.cAlphaBits, ok ? "" : ", kept the first");
+    return ok ? f : base;
+}
+typedef BOOL(WINAPI* wglChoosePixelFormatARB_t)(HDC, const int*, const FLOAT*, UINT, int*, UINT*); static wglChoosePixelFormatARB_t o_wglChoosePixelFormatARB;
+static BOOL WINAPI h_wglChoosePixelFormatARB(HDC dc, const int* ia, const FLOAT* fa, UINT mx, int* out, UINT* num) {
+    if (g_portWinAlpha && ia) {
+        std::vector<int> v; bool had = false; for (const int* p = ia; *p && v.size() < 128; p += 2) { v.push_back(p[0]); v.push_back(p[0] == 0x201B /*ALPHA_BITS*/ && p[1] < 8 ? 8 : p[1]); had |= p[0] == 0x201B; }
+        if (!had) { v.push_back(0x201B); v.push_back(8); } v.push_back(0); v.push_back(0);
+        UINT n = 0; if (o_wglChoosePixelFormatARB(dc, v.data(), fa, mx, out, &n) && n > 0) { if (num) *num = n; logf("[window] pixel format with 8 alpha bits: %u found, first %d", n, out ? out[0] : 0); return TRUE; }
+        logf("[window] no pixel format with alpha bits, the game's own request is used");
+    }
+    return o_wglChoosePixelFormatARB(dc, ia, fa, mx, out, num);
+}
 struct ProcHook { const char* name; void* hook; void** orig; };
 #define PH(n) { #n, (void*)h_##n, (void**)&o_##n }
 #define PHA(alias, n) { alias, (void*)h_##n, (void**)&o_##n }
 static ProcHook g_procHooks[] = {
+    PH(wglChoosePixelFormatARB),
     PH(glBindFramebuffer), PHA("glBindFramebufferEXT", glBindFramebuffer),
     PH(glFramebufferTexture2D), PHA("glFramebufferTexture2DEXT", glFramebufferTexture2D),
     PH(glFramebufferRenderbuffer), PHA("glFramebufferRenderbufferEXT", glFramebufferRenderbuffer),
@@ -757,6 +781,7 @@ static void Install() {
     IAT_GL(glBlendFunc); IAT_GL(glDepthMask); IAT_GL(glColorMask); IAT_GL(glDrawElements); IAT_GL(glDrawArrays);
     IAT_GL(glTexImage2D); IAT_GL(glCopyTexImage2D); IAT_GL(glReadPixels); IAT_GL(glGetString);
     IAT_GL(wglGetProcAddress); IAT_GL(wglCreateContext); IAT_GL(wglMakeCurrent);
+    PatchIAT(exe, "GDI32.dll", "ChoosePixelFormat", (void*)h_ChoosePixelFormat, (void**)&o_ChoosePixelFormat);
     PatchIAT(exe, "GDI32.dll", "SwapBuffers", (void*)h_SwapBuffers, (void**)&o_SwapBuffers);
     TexInstallHooks(exe); OvInstallInput(exe);
 }

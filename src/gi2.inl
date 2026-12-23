@@ -444,6 +444,7 @@ static bool GIHiz(GLuint depthTex, int w, int h, const float* invVP, const float
         useMask = true;
     }
     g_giMaskRan = g_frame;
+    { static bool once; if (!once) { once = true; GLint ab = 0, sb = 0; gx.GetIntegerv(0x0D55, &ab); gx.GetIntegerv(0x0D57, &sb); logf("[window] alpha bits %d, stencil bits %d%s", ab, sb, ab ? "" : ": the source mask (grass, water, glow, characters) has no effect"); } }
     { static unsigned lastLog; if (g_frame - lastLog > 600) { lastLog = g_frame; logf("[gi] source mask: %u marked draws this frame, %u total, copy %d, grass %u", g_giMaskFrame == g_frame ? g_giMaskFrameDraws : 0, g_giMaskDraws, (int)useMask, g_giGrassDraws); } }
     o_glActiveTexture(0x84C0); o_glBindTexture(0x0DE1, depthTex);
     o_glBindFramebuffer(0x8D40, g2.fbo);
