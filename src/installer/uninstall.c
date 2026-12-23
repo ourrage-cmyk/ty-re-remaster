@@ -35,9 +35,24 @@ static void RestoreAll(int keepSettings) {
     }
 }
 
-// Mod-made files that are not in the manifest: the runtime log and reload flag. Removed only when they exist.
+// Deletes the files that match pattern in tyrender\sub, then the folder if nothing else is in it.
+static void RemoveMade(const wchar_t* sub, const wchar_t* pattern) {
+    wchar_t dir[MAX_PATH], find[MAX_PATH], p[MAX_PATH]; WIN32_FIND_DATAW fd; int n = 0;
+    JoinDir(dir, g_tyr, sub); Join(find, dir, pattern);
+    HANDLE h = FindFirstFileW(find, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do { if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue; Join(p, dir, fd.cFileName); if (g_dry || DeleteFileW(p)) n++; } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (n) Log(L"delete: %d file(s) %ls", n, find);
+    if (!g_dry) RemoveDirectoryW(dir);   // fails when the user has put something in there: then it stays
+}
+
+// Mod-made files that are not in the manifest: logs, reports, shader copies, test pictures and the reload flag. Pictures in Screenshots are the user's and stay.
 static void RemoveRuntimeFiles(void) {
     wchar_t p[MAX_PATH];
+    RemoveMade(L"dump", L"*.glsl"); RemoveMade(L"logs", L"TYHD_report_*.txt"); RemoveMade(L"snaps", L"*.*"); RemoveMade(L"override", L"");
+    Join(p, g_tyr, L"texture_use.csv"); if (Exists(p)) { Log(L"delete: %ls", p); if (!g_dry) DeleteFileW(p); }
     Join(p, g_dir, L"tyrender.log"); if (Exists(p)) { Log(L"delete: %ls", p); if (!g_dry) DeleteFileW(p); }
     Join(p, g_tyr, L"reload");       if (Exists(p)) { Log(L"delete: %ls", p); if (!g_dry) DeleteFileW(p); }
 }
@@ -65,6 +80,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show) {
     InitCom(); SelfFolder();
     wchar_t arg[MAX_PATH] = L"";
     if (ParseArgs(arg)) wcscpy(g_dir, arg); else wcscpy(g_dir, g_self);
+    if (NeedElevation()) return 0;
     SetupLog();
     Log(L"=== uninstall %ls dir=%ls dry=%d", g_version, g_dir, g_dry);
     if (!ManifestExists()) {

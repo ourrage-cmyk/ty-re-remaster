@@ -13,7 +13,7 @@
 #include "build_id.h"   // TY_BUILD_ID_A, written by build.ps1
 
 #ifndef TY_VERSION_A
-#define TY_VERSION_A "v1.0.0"   // keep in step with TY_VERSION in TYLauncher.c
+#define TY_VERSION_A "v1.0.1"   // keep in step with TY_VERSION in TYLauncher.c
 #endif
 
 static struct SessState {

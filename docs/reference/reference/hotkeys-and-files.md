@@ -60,7 +60,7 @@ The launcher ignores pad input unless it is the foreground window (`src/launcher
 | `motion.req` | every 8 frames | Starts a motion capture (format below). | yes | `src/debugcam.inl:47-52` |
 | `snap.req` | every 8 frames | Writes one 24-bit BMP of the back buffer to `snaps\<name>.bmp`. The whole file content, with trailing spaces and line breaks removed, is the name. Empty content gives `snap_<frame>`. | yes | `src/tyrender.cpp:506-537` |
 | `texture_tags.csv` | at start-up only | Override of the built-in texture tags. Read in `LoadTexTags`, which is not on the reload list. | no | `src/tex.inl:83`, `src/tyrender.cpp:725` |
-| `dump\` (folder) | when a shader is compiled, if `[debug] DumpShaders` is 1 (default) | One file per shader source, named `<hash>.vs.glsl`, `.fs.glsl` or `.xs.glsl`. A file is written only if none with that name exists. | no | `src/tyrender.cpp:369-372` |
+| `dump\` (folder) | when a shader is compiled, if `[debug] DumpShaders` is 1 (default 0 since v1.0.1) | One file per shader source, named `<hash>.vs.glsl`, `.fs.glsl` or `.xs.glsl`. A file is written only if none with that name exists. | no | `src/tyrender.cpp:369-372` |
 | `override\` (folder) | when a shader is compiled, if `[debug] OverrideShaders` is 1 (default) | A file named `<hash>.glsl` replaces that shader's source if it compiles. | no | `src/tyrender.cpp:374-375` |
 | `logs\` (folder) | at start | Session reports, see [session-report.md](../guides/session-report.md). | no | `src/sesslog.inl:259-263` |
 | `snaps\` (folder) | on snapshot or motion capture | Output of `snap.req` and `motion.req`. | no | `src/tyrender.cpp:524`, `src/debugcam.inl:72` |
@@ -125,7 +125,7 @@ The DLL reads only `TYRENDER_CAPTURE`. The `TY_*` variables are for the test scr
 | `[overlay] Key` | `"0"` (`overlay.inl:43`) | `F10` (`default_tyrender.ini:115`) | live (reload list) | panel toggle |
 | `[shots] Key` | `"F11"` (`abshot.inl:22`) | `F11` (`:99`) | live (reload list) | A/B pair |
 | `[debug] CaptureFrame` / `CaptureFrame2` | 0 (`tyrender.cpp:58-59`) | not shipped | restart | call-by-call capture frames |
-| `[debug] DumpShaders` | 1 (`tyrender.cpp:60`) | not shipped | restart | write `dump\` files |
+| `[debug] DumpShaders` | 0 (`tyrender.cpp:60`) | not shipped | restart | write `dump\` files |
 | `[debug] OverrideShaders` | 1 (`tyrender.cpp:61`) | not shipped | restart | read `override\` files |
 | `[tess] ABToggle` | 0 (`tess.inl:69`) | not shipped | live (reload list) | harness toggle |
 
