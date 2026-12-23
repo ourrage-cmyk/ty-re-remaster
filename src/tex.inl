@@ -212,7 +212,8 @@ static void TexOnUpload(GLuint id, int lvl, GLenum ifmt, int w, int h, const voi
         if (g_decalClamp && std::find(g_decalNames.begin(), g_decalNames.end(), std::string(nm)) != g_decalNames.end()) fl |= TF_DECAL;
         std::string low = nm; for (auto& c : low) c = (char)tolower((unsigned char)c);
         if (low.find("water") != std::string::npos) fl |= TF_WATER;
-        if (low.find("grassblade") != std::string::npos || low.find("spinafex") != std::string::npos || low.find("grassclump") != std::string::npos) fl |= TF_GRASS;
+        auto hasW = [&](const char* w) { return low.find(w) != std::string::npos; };
+        if ((hasW("grass") && !hasW("grnd") && !hasW("ground") && !hasW("grasshopper") && !hasW("trunk")) || hasW("spinafex") || hasW("frond") || hasW("fern") || hasW("reeds")) fl |= TF_GRASS;
         if (g_texSurfArr) g_texSurfArr[id] = SurfaceOfName(low);
         for (const std::string& wn : g_waterNames) if (low.find(wn) != std::string::npos) { fl |= TF_WATER; break; }
         for (const std::string& sn : g_noLightNames) if (low.find(sn) != std::string::npos) { fl |= TF_NOLIGHT; break; } }

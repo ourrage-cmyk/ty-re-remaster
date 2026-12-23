@@ -78,13 +78,14 @@ void main() {
 )";
 static const char* kEmitLight = R"(
 in vec2 uv; out vec4 o;
-uniform sampler2D u_scene; uniform vec4 u_p[16]; uniform vec4 u_c[16]; uniform int u_n; uniform float u_strength; uniform float u_reach;
+uniform sampler2D u_scene; uniform vec4 u_p[16]; uniform vec4 u_c[16]; uniform int u_n; uniform float u_strength; uniform float u_reach; uniform vec4 u_eye;
 void main() {
   if (texture(u_depth, uv).r >= 0.99999) { o = vec4(0.0); return; }
   vec3 P = WorldPos(uv); vec2 px = 1.0 / u_fullSize;
   vec3 l = WorldPos(uv - vec2(px.x, 0)), r = WorldPos(uv + vec2(px.x, 0)), b = WorldPos(uv - vec2(0, px.y)), t = WorldPos(uv + vec2(0, px.y));
   vec3 dx = dot(P - l, P - l) < dot(r - P, r - P) ? P - l : r - P, dy = dot(P - b, P - b) < dot(t - P, t - P) ? P - b : t - P;
   vec3 N = cross(dx, dy); N = dot(N, N) > 1e-12 ? normalize(N) : vec3(0.0);
+  if (dot(N, u_eye.xyz - P) < 0.0) N = -N;                                 // towards the viewer: the sign of the cross product depends on the handedness of the game's world
   vec3 e = vec3(0.0);
   for (int i = 0; i < u_n; i++) {
     vec3 d = u_p[i].xyz - P; float d2 = dot(d, d), w = clamp(1.0 - d2 / (u_reach * u_reach), 0.0, 1.0);
@@ -195,7 +196,8 @@ static void EmitUpdateLamps(const float* cells, const float* vp) {
         if (gone) for (float& c : L.c) c *= expf(-dt / 0.4f);
         if (EmLum(L.c) < 1.0f || now - L.seen > 120000 || EmDist2(L.p, g_emEye) > 6000.0f * 6000.0f) L.used = false;
     }
-    static ULONGLONG lastLog; if (now - lastLog > 10000) { lastLog = now; int u = 0; for (auto& L : g_emLamp) u += L.used; logf("[emit] lamps: %d in this picture, %d kept, %d draws", n, u, (int)g_emitCount); }
+    static ULONGLONG lastLog; if (now - lastLog > 10000) { lastLog = now; int u = 0; for (auto& L : g_emLamp) u += L.used; logf("[emit] lamps: %d in this picture, %d kept, %d draws", n, u, (int)g_emitCount);
+        int m2 = 0; for (auto& L : g_emLamp) if (L.used && m2++ < 6) logf("[emit]   lamp at %.0f,%.0f,%.0f size %.0f colour %.2f/%.2f/%.2f, camera %.0f away", L.p[0], L.p[1], L.p[2], sqrtf(EmLum(L.c)), L.c[0] / EmLum(L.c), L.c[1] / EmLum(L.c), L.c[2] / EmLum(L.c), sqrtf(EmDist2(L.p, g_emEye))); }
 }
 
 // Once per frame at the end of the opaque scene (after GI, before the fog): cells, read-back, lamps, light.
@@ -249,7 +251,7 @@ static void RunEmit(int w, int h) {
     if (lit && g_colorCopyTex) {
         o_glBindFramebuffer(0x8D40, 0); o_glViewport(0, 0, w, h); o_glColorMask(1, 1, 1, 0); o_glEnable(0x0BE2); o_glBlendFunc(1, 1);   // RGB only: alpha is the GI source mask
         GLuint p = g_emitProgLight; o_glUseProgram(p); gx.Uniform1i(U(p, "u_depth"), 0); gx.Uniform1i(U(p, "u_scene"), 1); gx.Uniform1i(U(p, "u_zMode"), g_aoZMode); gx.Uniform1i(U(p, "u_n"), lit);
-        o_glUniformMatrix4fv(U(p, "u_invVP"), 1, 0, invVP); gx.Uniform2f(U(p, "u_fullSize"), (float)w, (float)h); gx.Uniform1f(U(p, "u_strength"), g_emitStrength); gx.Uniform1f(U(p, "u_reach"), 400.0f * g_emitSpread);
+        o_glUniformMatrix4fv(U(p, "u_invVP"), 1, 0, invVP); gx.Uniform2f(U(p, "u_fullSize"), (float)w, (float)h); gx.Uniform1f(U(p, "u_strength"), g_emitStrength); gx.Uniform1f(U(p, "u_reach"), 400.0f * g_emitSpread); gx.Uniform4f(U(p, "u_eye"), eye[0], eye[1], eye[2], 0.0f);
         emU4v(U(p, "u_p"), lit, &up[0][0]); emU4v(U(p, "u_c"), lit, &uc[0][0]);
         o_glActiveTexture(0x84C1); o_glBindTexture(0x0DE1, g_colorCopyTex); o_glActiveTexture(0x84C0); o_glBindTexture(0x0DE1, g_sceneDepthTex);
         o_glDrawArrays(4, 0, 3);

@@ -55,18 +55,19 @@ static void GIMaskEnd() {
 }
 
 // Grass blades get (almost) no bounce light and give none: dark green blades next to each other lit themselves up and looked like lamps in the shade (owner, 2026-12-23).
-// Marked in the draw itself: colour goes in as before, alpha becomes 0. No second draw. Blended grass (not seen so far) keeps its blend and is not marked.
+// Marked in the draw itself: colour goes in as before, alpha becomes 0. No second draw.
+// Blended grass (the usual case in the levels) keeps its colour blend and takes away as much alpha as it covers.
 static float g_giGrass = 0.1f;   // [gi] GrassLight: share of the bounce light that reaches marked surfaces (grass, water, glass, glow)
 static bool GIGrassBegin() {
-    if (g_blendOn || !g_giMask || !g_giEnable || g_giOffFile || g_abOff || g_giStrength <= 0 || g_giMaskRan == g_frame || g_curFBO != 0 || !g_curProg || g_curProg >= 8192) return false;
+    if (!g_giMask || !g_giEnable || g_giOffFile || g_abOff || g_giStrength <= 0 || g_giMaskRan == g_frame || g_curFBO != 0 || !g_curProg || g_curProg >= 8192) return false;
     if (!g_progGrass[g_curProg] && !(TexFlags(g_bound2D[g_progDiffUnit[g_curProg] & 31]) & TF_GRASS)) return false;
     if (!gmTried) { gmTried = true; gmBFS = (gm_bfs_t)GLProc("glBlendFuncSeparate"); }
     if (!gmBFS) return false;
-    gmBFS(1, 0, 0, 0); o_glEnable(0x0BE2);
+    if (g_blendOn) gmBFS(g_blendS, g_blendD, 0, 0x0303 /*ONE_MINUS_SRC_ALPHA*/); else { gmBFS(1, 0, 0, 0); o_glEnable(0x0BE2); }
     if (g_giMaskFrame != g_frame) { g_giMaskFrame = g_frame; g_giMaskFrameDraws = 0; }
     g_giMaskFrameDraws++; g_giMaskDraws++; g_giGrassDraws++; return true;
 }
-static void GIGrassEnd() { o_glDisable(0x0BE2); o_glBlendFunc(g_blendS, g_blendD); }
+static void GIGrassEnd() { if (!g_blendOn) o_glDisable(0x0BE2); o_glBlendFunc(g_blendS, g_blendD); }
 
 typedef void(WINAPI* gq_drawbuffers_t)(GLsizei, const GLenum*);
 typedef void(WINAPI* gq_u2i_t)(GLint, GLint, GLint);
