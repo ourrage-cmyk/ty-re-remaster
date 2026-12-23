@@ -138,7 +138,7 @@ static std::string BedFixGLSL(const char* out, const char* tex2d) {
 // Right before a water draw the same geometry multiplies what lies behind it by the inverse of the shade that was tagged there. The water's own shadow
 // cannot stand in for it: it differs from the bed's at the rim, where a strip of sunlit shore came out too bright.
 // Stencil bit 7 keeps water made of several overlapping layers from doing it twice. Skipped when the window has no stencil or the engine is using it.
-static unsigned g_bedFrame = ~0u, g_bedDraws, g_bedTagFrame = ~0u, g_bedSeen = ~0u; static GLuint g_bedTex; static int g_bedW, g_bedH;
+static unsigned g_bedFrame = ~0u, g_bedDraws, g_bedTagFrame = ~0u; static GLuint g_bedTex; static int g_bedW, g_bedH;
 static struct { GLint func, ref, mask, sfail, zfail, zpass, wmask, clear; GLboolean cm[4], dm; } bedS;
 typedef void(WINAPI* bed3_t)(GLenum, GLint, GLuint); typedef void(WINAPI* bedOp_t)(GLenum, GLenum, GLenum); typedef void(WINAPI* bedU_t)(GLuint); typedef void(WINAPI* bedI_t)(GLint); typedef void(WINAPI* bedP_t)(GLuint, GLint, GLfloat, GLfloat, GLfloat, GLfloat);
 static bed3_t bedFunc; static bedOp_t bedOp; static bedU_t bedMask; static bedI_t bedClear; static bedP_t bedPU;
@@ -151,9 +151,9 @@ static bool WaterBedReady() {
     logf("[light] pond bed pass: %s (stencil bits %d, alpha bits %d)", ok ? "available" : "not available", bits, abits);
     return ok == 1;
 }
-// Called at the engine's depth copy, before any of our passes touch the picture's alpha. Only when water was drawn in the last frames.
-static void WaterBedCopy(int w, int h) {
-    if (g_bedSeen == ~0u || g_frame - g_bedSeen > 30 || g_abOff || !LoadGX()) return;
+// Taken right before the first water draw of a frame: the game draws its water before the depth copy, so our passes have not touched the alpha yet.
+static void WaterBedCopy() {
+    GLint vp[4] = {}; gx.GetIntegerv(0x0BA2, vp); int w = vp[0] + vp[2], h = vp[1] + vp[3]; if (w <= 0 || h <= 0) return;
     GLint prev = 0; o_glActiveTexture(0x84C0 + kBedUnit); gx.GetIntegerv(0x8069, &prev);
     if (!g_bedTex) gx.GenTextures(1, &g_bedTex);
     o_glBindTexture(0x0DE1, g_bedTex);
@@ -170,7 +170,8 @@ static bool WaterBedBegin() {
     GLuint p = g_curProg;
     if (p >= kTexProgs || g_progBedLoc[p] < 0 || g_progShadeOffLast[p] != 1.0f || g_curFBO != 0 || !g_blendOn || g_blendS != 0x0302 || g_blendD != 0x0303) return false;
     if (!g_ltEnable || g_abOff || !g_ltShadowTint || g_ltTintAmt <= 0.0f || !WaterBedReady() || gx.IsEnabled(0x0B90)) return false;
-    g_bedSeen = g_frame; if (g_bedTagFrame != g_frame) return false;   // the tag copy starts one frame after the first water draw
+    if (g_bedTagFrame != g_frame) WaterBedCopy();
+    if (g_bedTagFrame != g_frame) return false;
     o_glActiveTexture(0x84C0 + kBedUnit); gx.GetIntegerv(0x8069, &g_bedPrevTex); o_glBindTexture(0x0DE1, g_bedTex); o_glActiveTexture(0x84C0 + g_activeUnit);
     gx.GetIntegerv(0x0B92, &bedS.func); gx.GetIntegerv(0x0B97, &bedS.ref); gx.GetIntegerv(0x0B93, &bedS.mask); gx.GetIntegerv(0x0B94, &bedS.sfail); gx.GetIntegerv(0x0B95, &bedS.zfail); gx.GetIntegerv(0x0B96, &bedS.zpass); gx.GetIntegerv(0x0B98, &bedS.wmask);
     gx.GetBooleanv(0x0C23, bedS.cm); gx.GetBooleanv(0x0B72, &bedS.dm);

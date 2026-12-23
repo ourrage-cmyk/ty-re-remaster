@@ -107,7 +107,7 @@ static void RunAtmos(GLuint depthTex, int w, int h); static void LoadAtmosConfig
 static bool EmitBegin(); static void EmitEnd(); static void EmitQBegin(); static void EmitQEnd(); static void RunEmit(int w, int h); static void LoadEmitConfig();   // emit.inl (phase 2)
 static void OnNamedUniformMat(int id, const GLfloat* v, GLboolean t); static void OnNamedUniform4(int id, const GLfloat* v);
 static bool TessRewriteVS(GLuint shader, std::string& src); static void TessOnAttach(GLuint p, GLuint s); static void TessLink(GLuint p); static void LoadTessConfig();
-static void LoadLightConfig(); static void CharLightLog(); static bool WaterBedBegin(); static void WaterBedEnd(); static void WaterBedCopy(int w, int h); static bool LightRewriteFS(std::string& s); static void LightOnLink(GLuint p); static void LightApply(GLuint p); static void EnsureLtDecl(std::string& s); static bool DebugCamApply(float* m); static void PollDebugCam(); static void MotionPoll(); static void MotionFrame(HDC dc);
+static void LoadLightConfig(); static void CharLightLog(); static bool WaterBedBegin(); static void WaterBedEnd(); static bool LightRewriteFS(std::string& s); static void LightOnLink(GLuint p); static void LightApply(GLuint p); static void EnsureLtDecl(std::string& s); static bool DebugCamApply(float* m); static void PollDebugCam(); static void MotionPoll(); static void MotionFrame(HDC dc);
 static void LoadPbrConfig(); static bool PbrRewriteVS(std::string& s); static bool PbrRewriteFS(std::string& s); static void PbrOnLink(GLuint p); static void PbrApply(GLuint p); static void PbrUpdate();
 static void TexOnUpload(GLuint id, int lvl, GLenum ifmt, int w, int h, const void* px, int bytes); static void LoadTexTags(); static void TexReport(); static void TexDrawPrep(); static void SpillLogDraw(); static int g_progDiffUnit[8192];
 static bool DecalRewriteFS(std::string& s); static void TexOnLink(GLuint p); static bool EmitRewriteFS(std::string& s); static void EmitOnLink(GLuint p);
@@ -302,7 +302,6 @@ HOOK(void, glCopyTexImage2D, (GLenum t, GLint lvl, GLenum ifmt, GLint x, GLint y
             g_sceneDepthFrame = g_frame; g_screenW = w; g_screenH = h; g_sceneDepthTex = g_bound2D[g_activeUnit];
             g_sceneModified = false;
             PbrUpdate();
-            WaterBedCopy(w, h);
             GProf(1); RunAO(g_bound2D[g_activeUnit], w, h); GProf(2);
             GProf(3); if (!g_aoDebug) RunGI(g_bound2D[g_activeUnit], w, h); GProf(4);            // debug views are exclusive: nothing layered on top
             GProf(20); if (!g_aoDebug && !g_giDebug) RunEmit(w, h); GProf(21);   // emit pass timer (emit.inl), reported as [gpusub] emit
