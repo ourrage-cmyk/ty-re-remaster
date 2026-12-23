@@ -4,11 +4,13 @@
 //    without waiting (pixel buffers) and groups them into lamps in the world.
 // 3) The lamps are kept from frame to frame: they change smoothly, and one that leaves the picture stays where it was. So the light does not depend on where the player looks.
 //    (Before, the brightest 16 draws were picked by their place in the draw order. That order changes with the view, so things switched between glowing and not.)
-// 4) A full-screen pass adds the light of up to 16 lamps, with distance and surface direction, times the surface colour. No shadows: light passes walls within its reach.
-// ini [emit]: Enable=0, Strength=2.5, Spread=3 (reach, 1 = 400 world units), MaxEmitters=16 (lamps lit at the same time), SkipNames (tex.inl), AutoUntagged=0.
+// 4) A full-screen pass adds the light of up to 16 lamps, with distance and surface direction, times the surface colour.
+// 5) The strongest lamps cast shadows: from each lit pixel a short walk towards the lamp through the scene depth. Only things in the picture can block the light
+//    (Ty in front of the portal does, a wall behind the camera does not).
+// ini [emit]: Enable=0, Strength=2.5, Spread=3 (reach, 1 = 400 world units), MaxEmitters=16 (lamps lit at the same time), SkipNames (tex.inl), AutoUntagged=0, Shadows=4 (how many lamps cast shadows, 0 = none).
 #include <cstdio>
 
-static int g_emitEnable = 0, g_emitMax = 16, g_emitAuto = 0; static float g_emitStrength = 2.5f, g_emitSpread = 3.0f;
+static int g_emitEnable = 0, g_emitMax = 16, g_emitAuto = 0, g_emitShadows = 4; static float g_emitStrength = 2.5f, g_emitSpread = 3.0f;
 static const int kEmCW = 32, kEmCH = 18, kEmRing = 4, kEmLamps = 48, kEmLit = 16;
 static GLuint g_emitFbo, g_emitVao, g_emitTex, g_emitCell[2], g_emitPbo[kEmRing], g_emitProgCell, g_emitProgLight; static int g_emitW, g_emitH; static bool g_emitInitFail;
 static float g_emitPboVP[kEmRing][16]; static bool g_emitPboUsed[kEmRing]; static unsigned g_emitPboFrame[kEmRing]; static int g_emitPboNext;
@@ -26,7 +28,7 @@ static void LoadEmitConfig() {
     g_emitEnable = GetPrivateProfileIntA("emit", "Enable", 0, ini); g_emitMax = std::min(std::max((int)GetPrivateProfileIntA("emit", "MaxEmitters", 16, ini), 0), kEmLit);
     char b[32]; GetPrivateProfileStringA("emit", "Strength", "2.5", b, sizeof b, ini); g_emitStrength = (float)atof(b);
     GetPrivateProfileStringA("emit", "Spread", "3.0", b, sizeof b, ini); g_emitSpread = (float)atof(b); if (!(g_emitSpread >= 0.25f)) g_emitSpread = 0.25f; if (g_emitSpread > 8.0f) g_emitSpread = 8.0f;
-    g_emitAuto = GetPrivateProfileIntA("emit", "AutoUntagged", 0, ini);
+    g_emitAuto = GetPrivateProfileIntA("emit", "AutoUntagged", 0, ini); g_emitShadows = std::min(std::max((int)GetPrivateProfileIntA("emit", "Shadows", 4, ini), 0), kEmLit);
     // The location table is filled at link time (EmitOnLink) and must survive a live reload: programs linked before the reload never link again.
     static bool locInit = false;
     if (!locInit) { for (int i = 0; i < 8192; i++) g_progTyEmitLoc[i] = -1; locInit = true; }
@@ -79,6 +81,24 @@ void main() {
 static const char* kEmitLight = R"(
 in vec2 uv; out vec4 o;
 uniform sampler2D u_scene; uniform vec4 u_p[16]; uniform vec4 u_c[16]; uniform int u_n; uniform float u_strength; uniform float u_reach; uniform vec4 u_eye;
+uniform mat4 u_VP; uniform vec4 u_lens; uniform int u_nsh; uniform float u_noise;
+float SceneW(vec2 q) { float d = textureLod(u_depth, q, 0.0).r; if (d >= 0.99999) return 1e9; if (u_zMode == 0) d = d * 2.0 - 1.0; return u_lens.y / min(d - u_lens.x, -1e-7); }
+float LampShadow(vec3 P, vec3 N, vec3 L, float size, vec3 rnd) {   // 1 = lit, 0 = blocked
+  float dist = distance(P, L); L += (rnd - 0.5) * size * 0.35;     // a lamp has a size: soft edges, more so further from the blocker
+  vec3 S = P + N * (1.5 + 0.004 * distance(P, u_eye.xyz)); vec3 E = mix(S, L, clamp(1.0 - 0.45 * size / dist, 0.25, 1.0));   // stop before the lamp's own frame
+  vec4 a = u_VP * vec4(S, 1.0), b = u_VP * vec4(E, 1.0);
+  if (a.w < 16.0) return 1.0;
+  if (b.w < 16.0) b = mix(a, b, (a.w - 16.0) / (a.w - b.w));        // towards a lamp behind the camera: only up to the camera
+  const int NS = 16;
+  for (int i = 0; i < NS; i++) {
+    float t = (float(i) + rnd.x) / float(NS); t *= mix(t, 1.0, 0.4);   // shorter steps at the start: contact with the ground
+    vec4 c = mix(a, b, t); vec2 q = c.xy / c.w * 0.5 + 0.5;
+    if (q.x <= 0.0 || q.y <= 0.0 || q.x >= 1.0 || q.y >= 1.0) return 1.0;
+    float d = c.w - SceneW(q);
+    if (d > 1.0 + 0.004 * c.w && d < 45.0 + 0.03 * c.w) { vec2 g = min(q, 1.0 - q); return 1.0 - smoothstep(0.0, 0.05, min(g.x, g.y)); }   // depth says nothing about thickness: assume about a body's
+  }
+  return 1.0;
+}
 void main() {
   if (texture(u_depth, uv).r >= 0.99999) { o = vec4(0.0); return; }
   vec3 P = WorldPos(uv); vec2 px = 1.0 / u_fullSize;
@@ -86,11 +106,13 @@ void main() {
   vec3 dx = dot(P - l, P - l) < dot(r - P, r - P) ? P - l : r - P, dy = dot(P - b, P - b) < dot(t - P, t - P) ? P - b : t - P;
   vec3 N = cross(dx, dy); N = dot(N, N) > 1e-12 ? normalize(N) : vec3(0.0);
   if (dot(N, u_eye.xyz - P) < 0.0) N = -N;                                 // towards the viewer: the sign of the cross product depends on the handedness of the game's world
-  vec3 e = vec3(0.0);
+  vec3 e = vec3(0.0); float n0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + u_noise); vec3 rnd = vec3(n0, fract(n0 * 7.31 + 0.37), fract(n0 * 13.7 + 0.71));
   for (int i = 0; i < u_n; i++) {
     vec3 d = u_p[i].xyz - P; float d2 = dot(d, d), w = clamp(1.0 - d2 / (u_reach * u_reach), 0.0, 1.0);
     if (w <= 0.0) continue;
-    e += u_c[i].rgb * (w * w * max(dot(N, d) / sqrt(d2 + 1.0) * 0.85 + 0.15, 0.0) / (d2 + u_p[i].w));
+    vec3 q = u_c[i].rgb * (w * w * max(dot(N, d) / sqrt(d2 + 1.0) * 0.85 + 0.15, 0.0) / (d2 + u_p[i].w));
+    if (i < u_nsh && max(q.r, max(q.g, q.b)) * u_strength > 0.015) q *= LampShadow(P, N, u_p[i].xyz, u_c[i].a, rnd);   // only where the light can be seen
+    e += q;
   }
   e *= u_strength * 0.8;                                                 // more than the physical 1 / pi: a portal should visibly light the ground around it
   e /= 1.0 + max(e.r, max(e.g, e.b));                                    // approach full light instead of burning out to white
@@ -246,12 +268,15 @@ static void RunEmit(int w, int h) {
     float up[kEmLit][4], uc[kEmLit][4]; int lit = 0;
     for (int j = 0; j < n; j++) {
         EmLamp& L = g_emLamp[ord[j]]; L.pick += ((j < g_emitMax ? 1.0f : 0.0f) - L.pick) * ease; if (j >= kEmLit) continue;
-        memcpy(up[lit], L.p, 12); up[lit][3] = EmLum(L.c) * 0.35f + 900.0f; for (int c = 0; c < 3; c++) uc[lit][c] = L.c[c] * L.pick; uc[lit][3] = 0; lit++;   // w: the lamp's own size, so nothing blows up close to it
+        memcpy(up[lit], L.p, 12); up[lit][3] = EmLum(L.c) * 0.35f + 900.0f; for (int c = 0; c < 3; c++) uc[lit][c] = L.c[c] * L.pick; uc[lit][3] = sqrtf(EmLum(L.c)); lit++;   // w: the lamp's own size, so nothing blows up close to it
     }
     if (lit && g_colorCopyTex) {
         o_glBindFramebuffer(0x8D40, 0); o_glViewport(0, 0, w, h); o_glColorMask(1, 1, 1, 0); o_glEnable(0x0BE2); o_glBlendFunc(1, 1);   // RGB only: alpha is the GI source mask
         GLuint p = g_emitProgLight; o_glUseProgram(p); gx.Uniform1i(U(p, "u_depth"), 0); gx.Uniform1i(U(p, "u_scene"), 1); gx.Uniform1i(U(p, "u_zMode"), g_aoZMode); gx.Uniform1i(U(p, "u_n"), lit);
         o_glUniformMatrix4fv(U(p, "u_invVP"), 1, 0, invVP); gx.Uniform2f(U(p, "u_fullSize"), (float)w, (float)h); gx.Uniform1f(U(p, "u_strength"), g_emitStrength); gx.Uniform1f(U(p, "u_reach"), 400.0f * g_emitSpread); gx.Uniform4f(U(p, "u_eye"), eye[0], eye[1], eye[2], 0.0f);
+        float r3 = v[3] * v[3] + v[7] * v[7] + v[11] * v[11], A = (v[2] * v[3] + v[6] * v[7] + v[10] * v[11]) / r3;
+        o_glUniformMatrix4fv(U(p, "u_VP"), 1, 0, v); gx.Uniform4f(U(p, "u_lens"), A, v[14] - A * v[15], 0.0f, 0.0f); gx.Uniform1i(U(p, "u_nsh"), std::min(g_emitShadows, lit));
+        gx.Uniform1f(U(p, "u_noise"), g_jitterOn ? (float)(g_frame & 7) * 0.61803f : 0.0f);   // the noise only moves when the anti-aliasing averages it over frames
         emU4v(U(p, "u_p"), lit, &up[0][0]); emU4v(U(p, "u_c"), lit, &uc[0][0]);
         o_glActiveTexture(0x84C1); o_glBindTexture(0x0DE1, g_colorCopyTex); o_glActiveTexture(0x84C0); o_glBindTexture(0x0DE1, g_sceneDepthTex);
         o_glDrawArrays(4, 0, 3);

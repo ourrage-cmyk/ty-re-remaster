@@ -8,7 +8,8 @@ Checked in a small stand-in program that runs the real renderer in the cloud, no
 
 From the owner's playtest of 2026-12-23
 - **Glow that switched on and off with the view**: the brightest 16 draws were picked by their place in the draw order, which changes with the view. Glowing things are now grouped into lamps with a place in the world, which stay when they leave the picture and change smoothly.
-- **Portal light barely reached the ground**: it was only a blur around the bright shape. Lamps now light the surfaces around them, by distance and direction. They do not cast shadows, so light passes walls within its reach. `[emit] Radius` has no use any more.
+- **Portal light barely reached the ground**: it was only a blur around the bright shape. Lamps now light the surfaces around them, by distance and direction. `[emit] Radius` has no use any more.
+- **Portal and other glowing things cast shadows**: the four strongest nearby lamps (`[emit] Shadows=4`, 0 = off, also in F10). Only things in the picture can block the light. Seen in the stand-in only.
 - **Grass looked lit up in the shade**: grass blades get a tenth of the bounce light (`[gi] GrassLight=0.1`) and give none. Grass shadows now follow the shadow darkness; they stayed light when the ground got darker. Very dark surfaces also reflect less.
 - **Bump per surface**: stronger on wood, gentler and coarser on ground, chosen by texture name, and by the grain of the texture where the name says nothing (`[pbr] SurfaceBump=1`, `WoodBump=1.25`, `GroundBump=0.4`). No extra texture reads.
 - **F10**: "All effects" compares with the original game at one key press (not saved), fog strength goes to 12, the comparison pictures say on the screen which effect is being photographed (not in the files), and the panel comes back when they are done.

@@ -53,6 +53,7 @@ static const OvItem g_ovItems[] = {
     {OV_ONOFF, "Glowing things give light", "emit", "Enable",    0, 0, 1, 1},
     {OV_FLOAT, "Strength",              "emit", "Strength",      2.5f, 0, 6, 0.25f},
     {OV_FLOAT, "Reach",                 "emit", "Spread",        3, 0.25f, 4, 0.25f},
+    {OV_INT,   "Lights with shadows",   "emit", "Shadows",       4, 0, 8, 1},
     {OV_HEAD,  "Surfaces and water"},
     {OV_FLOAT, "Surface relief",        "pbr", "DetailStrength", 1, 0, 2, 0.1f},
     {OV_FLOAT, "Bump strength",         "pbr", "NormalStrength", 1, 0, 2, 0.1f},
