@@ -192,7 +192,7 @@ int WINAPI GdipFillPolygonI(void*, void*, const POINT*, int, int);
 #define C_WARN    RGB(255, 206, 60)
 #define C_BAD     RGB(255, 112, 84)
 
-enum { W_NAV = 1, W_SIDE, W_PRESET, W_PLAY, W_STOCK, W_CLASH, W_TOGGLE, W_SEG, W_SLIDER, W_BUTTON, W_DLGCOPY, W_DLGDONE };
+enum { W_NAV = 1, W_SIDE, W_PRESET, W_PLAY, W_STOCK, W_CLASH, W_TOGGLE, W_SEG, W_SLIDER, W_BUTTON, W_DLGCOPY, W_DLGDONE, W_CLOSE };
 enum { TG_AO, TG_GI, TG_ATM, TG_TESS, TG_TESSALL, TG_POST, TG_AA, TG_SHADOW, TG_DETAIL, TG_EMIT, TG_N };
 enum { BT_RESET, BT_STEAM, BT_REPORT, BT_ADV };
 enum { PG_EFFECTS, PG_LIGHT, PG_AIR, PG_PICTURE, PG_TOOLS, PG_N };
@@ -327,6 +327,7 @@ static int PageSlider(int page, int n) { for (int i = 0; i < NSL; i++) if (kSlPa
 static int ClashY(void) { return g_view ? 450 : 436; }
 static void Layout(void) {
     g_ni = 0;
+    Add(W_CLOSE, 0, 0, WIN_W - 44, (HDR_H - 32) / 2, 32, 32, 1);   // our own: a full-screen window (Proton, game mode) has no title bar
     if (g_dialog) { Add(W_DLGCOPY, 0, 0, 508, 394, 140, 38, 1); Add(W_DLGDONE, 0, 0, 660, 394, 100, 38, 1); return; }
     Add(W_NAV, 0, 0, 268, 0, 92, HDR_H, 1); Add(W_NAV, 1, 0, 360, 0, 104, HDR_H, 1);
     if (g_view == 1) {
@@ -525,7 +526,7 @@ static void Paint(HDC dc) {
         GameText(dc, v ? L"Settings" : L"Home", 19, sel ? C_YELLOW : Hot(i) ? C_TEXT : C_ORANGE, r.left, 0, r.right - r.left, HDR_H, 1, 1);
         if (sel) Box(dc, r.left + 16, HDR_H - 12, r.right - r.left - 32, 3, 1, C_YELLOW, 255);
     }
-    Text(dc, g_gpUsed ? L"A Select   \x00B7   B Back   \x00B7   LB / RB Pages   \x00B7   Start Play" : TY_VERSION L"  \x00B7  build " TY_BUILD_ID, g_fSmall, C_MUTED, WIN_W - 448, 0, 420, HDR_H, LINE1 | DT_RIGHT);
+    Text(dc, g_gpUsed ? L"A Select   \x00B7   B Back   \x00B7   LB / RB Pages   \x00B7   Start Play" : TY_VERSION L"  \x00B7  build " TY_BUILD_ID, g_fSmall, C_MUTED, WIN_W - 476, 0, 420, HDR_H, LINE1 | DT_RIGHT);
     if (g_clash[0]) {
         int y = ClashY(), x = g_view ? ROW_X : 32, w = ROW_R - x, i = Find(W_CLASH, 0, 0);
         Box(dc, x, y, w, 44, 10, RGB(46, 22, 6), 240); Ring(dc, x, y, w, 44, 10, C_GOLD, 2);
@@ -545,6 +546,13 @@ static void Paint(HDC dc) {
         Text(dc, opt, g_fSmall, C_YELLOW, 222, 316, 516, 48, DT_WORDBREAK | DT_EDITCONTROL);
         Button(dc, Find(W_DLGCOPY, 0, 0), L"Copy again", 0); Button(dc, Find(W_DLGDONE, 0, 0), L"Done", 1);
     }
+    { int i = Find(W_CLOSE, 0, 0);   // close: above the dialog's shade, so it works there too
+      if (i >= 0) { RECT r = g_it[i].r; int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+        Box(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, 8, Hot(i) ? RGB(190, 52, 24) : C_CARD, 255);
+        Ring(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, 8, C_GOLD, 1);
+        void* g = Canvas(dc); void* pen; GdipCreatePen1(Argb(C_TEXT, 255), 2.5f * g_scale, 2, &pen);
+        for (int d = -1; d <= 1; d += 2) { POINT p[2] = { { S(cx - 6), S(cy - 6 * d) }, { S(cx + 6), S(cy + 6 * d) } }; GdipDrawLinesI(g, pen, p, 2); }
+        GdipDeletePen(pen); GdipDeleteGraphics(g); } }
     int f = FocusIndex();
     if (g_focusVis && f >= 0) { RECT r = g_it[f].r; int in = g_it[f].type == W_NAV ? 8 : -4; Ring(dc, r.left + in, r.top + in, r.right - r.left - 2 * in, r.bottom - r.top - 2 * in, 10, RGB(255, 255, 255), 2); }
 }
@@ -595,6 +603,7 @@ static void Activate(int i) {
         break;
     case W_DLGCOPY: CopySteamLine(); break;
     case W_DLGDONE: CloseDialog(); return;
+    case W_CLOSE: PostMessageW(g_hw, WM_CLOSE, 0, 0); return;   // settings are already saved
     }
     Layout(); Redraw();
 }
