@@ -2,7 +2,7 @@
 
 Builds are identified by the git commit in the launcher title bar. "Untested" means not yet played by the owner.
 
-## v0.3.7
+## v1.0.0
 
 Checked in the game on the owner's PC (level 1: start, portal, lilies, grass) and passed by the owner. Items marked otherwise were only seen in a small stand-in program that runs the real renderer. Other levels were not checked.
 
